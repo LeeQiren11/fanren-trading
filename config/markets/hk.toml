@@ -1,0 +1,22 @@
+# 港股插件配置（模拟口径，上线前按港交所和盈透当时收费核对）
+market_id = "hk"
+name = "港股"
+timezone = "Asia/Hong_Kong"
+currency = "HKD"
+sessions = [["09:30", "12:00"], ["13:00", "16:00"]]
+slippage_bps = 8
+
+[fees]
+commission = "0.0005"
+commission_min = "15"
+stamp_duty = "0.001"        # 双边，向上取整到 1 港元
+trading_fee = "0.0000565"
+sfc_levy = "0.000027"
+afrc_levy = "0.0000015"
+settlement_fee = "0.00002"
+settlement_min = "2"
+settlement_max = "100"
+
+[holidays]
+years_covered = []
+dates = []

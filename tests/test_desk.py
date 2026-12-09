@@ -1,0 +1,57 @@
+import gzip
+import json
+import threading
+import urllib.request
+from datetime import date, datetime, timezone
+
+from fanren.desk import snapshot
+from fanren.desk.demo import demo_store
+from fanren.desk.server import serve
+from fanren.store import Store
+
+NOW = datetime(2026, 12, 9, 3, 0, tzinfo=timezone.utc)  # Wednesday 11:00 Shanghai
+
+
+def test_snapshot_empty_store():
+    snap = snapshot.build(Store(), NOW)
+    assert [d["name"] for d in snap["desks"]] == ["A 股", "港股", "美股", "贵金属与期货"]
+    assert snap["totals"] == []
+    cn = snap["desks"][0]["markets"][0]
+    assert cn["equity"] is None and cn["fills"] == [] and cn["budget_left"] == 40
+    assert cn["open"] is True  # 11:00 Shanghai on a weekday
+
+
+def test_snapshot_demo_totals_by_currency():
+    snap = snapshot.build(demo_store(date(2026, 12, 9)), NOW)
+    cur = {t["currency"] for t in snap["totals"]}
+    assert cur == {"CNY", "HKD", "USD"}  # never summed across currencies
+    cn = snap["desks"][0]["markets"][0]
+    assert len(cn["curve"]) > 30 and cn["fills"] and cn["leaderboard"]
+    assert cn["leaderboard"][0]["gates_passed"] == 8
+    json.loads(snapshot.to_json(snap))
+
+
+def test_server_routes():
+    srv = serve(demo_store(), port=0, demo=True)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        page = urllib.request.urlopen(base + "/biz?x=1").read().decode()
+        assert "凡人修仙交易系统" in page
+        raw = urllib.request.urlopen(base + "/api/snapshot").read()
+        snap = json.loads(gzip.decompress(raw))
+        assert snap["demo"] is True and snap["mode"] == "模拟盘"
+        try:
+            urllib.request.urlopen(base + "/etc/passwd")
+            assert False
+        except urllib.error.HTTPError as e:
+            assert e.code == 404
+    finally:
+        srv.shutdown()
+
+
+def test_server_refuses_public_bind():
+    import pytest
+    with pytest.raises(SystemExit):
+        serve(Store(), host="0.0.0.0")

@@ -1,0 +1,19 @@
+# 美股插件配置（模拟口径，SEC 费率每年会调，上线前核对）
+market_id = "us"
+name = "美股"
+timezone = "America/New_York"
+currency = "USD"
+sessions = [["09:30", "16:00"]]
+slippage_bps = 5
+
+[fees]
+per_share = "0.005"
+commission_min = "1"
+commission_max_frac = "0.01"
+sec_fee_rate = "0.0000278"
+finra_taf_per_share = "0.000166"
+finra_taf_max = "8.30"
+
+[holidays]
+years_covered = []
+dates = []
