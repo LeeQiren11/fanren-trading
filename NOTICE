@@ -1,0 +1,11 @@
+凡人修仙交易系统 (fanren-trading)
+
+This product includes code adapted from a-stock-data
+(https://github.com/simonlin1212/a-stock-data, V3.10.5), licensed under the Apache License 2.0.
+Copyright (c) the a-stock-data authors.
+Adapted parts: A-share ticker normalisation and market prefix rules (fanren/data/cn_symbols.py),
+polite-request rules (fanren/data/http.py), SZSE trading calendar (fanren/data/cn_calendar.py),
+Tencent daily K-line client (fanren/data/tencent_kline.py). Changes: Shanghai convertible bonds (11xxxx) routed to Shanghai; rewritten on the Python
+standard library, TLS verification kept on, volumes converted to shares, mapped to this system's
+market-plugin instruments. A copy of the Apache License 2.0 is at
+https://www.apache.org/licenses/LICENSE-2.0
