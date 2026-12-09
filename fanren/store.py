@@ -44,6 +44,11 @@ CREATE TABLE IF NOT EXISTS ibars (
   volume INTEGER NOT NULL, oi INTEGER, trading_day TEXT, n INTEGER NOT NULL DEFAULT 1,
   source TEXT NOT NULL, PRIMARY KEY (market, symbol, period, ts)
 );
+CREATE TABLE IF NOT EXISTS decisions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, market TEXT NOT NULL, team TEXT NOT NULL,
+  setup TEXT NOT NULL, symbol TEXT NOT NULL, side INTEGER NOT NULL, action TEXT NOT NULL,
+  mode TEXT NOT NULL, reason TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS kv (
   k TEXT PRIMARY KEY, v TEXT NOT NULL, updated TEXT NOT NULL
 );
@@ -150,6 +155,19 @@ class Store:
         return [IBar(r[0], datetime.fromisoformat(r[1]), Decimal(r[2]), Decimal(r[3]), Decimal(r[4]), Decimal(r[5]),
                      r[6], r[7], date.fromisoformat(r[8]) if r[8] else None, r[9]) for r in reversed(rows)]
 
+    def load_fills(self, market: str, mode: str, tag: Optional[str] = None) -> list[tuple]:
+        q = "SELECT ts,symbol,side,qty,price,fees,tag FROM fills WHERE market=? AND mode=?"
+        args: list = [market, mode]
+        if tag is not None:
+            q += " AND tag=?"
+            args.append(tag)
+        return self.db.execute(q + " ORDER BY id", args).fetchall()
+
+    def log_decision(self, ts: datetime, market: str, team: str, setup: str, symbol: str, side: int,
+                     action: str, mode: str, reason: str = "") -> None:
+        self.db.execute("INSERT INTO decisions(ts,market,team,setup,symbol,side,action,mode,reason) VALUES(?,?,?,?,?,?,?,?,?)",
+                        (ts.isoformat(), market, team, setup, symbol, side, action, mode, reason[:500]))
+
     # ---- small state (roll state, last run marks) ------------------------------------------
     def get(self, k: str, default=None):
         import json
@@ -180,11 +198,11 @@ class Store:
                       if not o and date.fromisoformat(d).weekday() < 5)
 
     # ---- ledger journal -----------------------------------------------------------------
-    def record_fill(self, market: str, fill, mode: str, tag: str = "") -> None:
+    def record_fill(self, market: str, fill, mode: str, tag: str = "", ts: Optional[datetime] = None) -> None:
         if mode not in ("backtest", "shadow", "paper"):
             raise ValueError("mode must be backtest / shadow / paper")
         self.db.execute("INSERT INTO fills(market,ts,symbol,side,qty,price,fees,mode,tag) VALUES(?,?,?,?,?,?,?,?,?)",
-                        (market, _now(), fill.inst.symbol, fill.side, fill.qty, str(fill.price),
+                        (market, ts.isoformat() if ts else _now(), fill.inst.symbol, fill.side, fill.qty, str(fill.price),
                          str(fill.fees.total), mode, tag))
 
     def record_equity(self, market: str, day: date, equity: Decimal) -> None:

@@ -48,6 +48,7 @@ class Costs:
     mult: Decimal = Decimal(1)          # 2 = fees and extra slippage doubled (gate G3 stress)
     chase: Decimal = Decimal("0.02")    # do not pay more than signal close + 2%
     alloc: Decimal = Decimal("0.10")    # notional per position as a share of equity
+    capital: Decimal = Decimal(1_000_000)   # futures gates use a large book so one contract is a small step
 
 
 @dataclass
@@ -111,11 +112,11 @@ def _bar(bars, i) -> Bar:
 
 def run_backtest(plugin: MarketPlugin, inst: Instrument, bars: Sequence, sig: Signals,
                  start: int, end: int, costs: Costs = Costs(),
-                 capital: Decimal = Decimal(1_000_000)) -> Result:
+                 capital: Optional[Decimal] = None) -> Result:
     if not plugin.can_short(inst) and any(e.side != 1 for e in sig.entries if e):
         raise ValueError("short entries are not supported in this market")
     margined = plugin.margin_rate(inst) is not None
-    acct = Account(plugin, capital)
+    acct = Account(plugin, costs.capital if capital is None else capital)
     res = Result()
     start = max(start, sig.warmup, 1)
     pending_entry: Optional[tuple[Entry, Decimal]] = None

@@ -45,4 +45,41 @@ def demo_store(today: date | None = None) -> Store:
         for job, st in (("preflight", "ok"), ("open_buy", "ok"), ("intraday_exit", "running"), ("evening_scan", "missed")):
             s.db.execute("INSERT OR IGNORE INTO job_runs(job,run_day,status,detail) VALUES(?,?,?,?)",
                          (f"{mid}.{job}", local, st, "演示数据"))
+    _demo_futures(s)
     return s
+
+
+def _demo_futures(s: Store) -> None:
+    """Futures panels: a paper position, shadow books, the decision log, main contracts."""
+    from datetime import timedelta as td
+    from ..data.futures import IBar
+    now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    D = Decimal
+    for mid, a, b, pa, pb in (("futures_cn", "au.c", "ag.c", 612.4, 7480.0), ("comex", "MGC.c", "SIL.c", 2655.0, 31.2)):
+        for sym, px in ((a, pa), (b, pb)):
+            s.upsert_ibars(mid, [IBar(sym, now, D(str(px)), D(str(px)), D(str(px)), D(str(px)), 1)], "1h", "demo")
+    s.put("roll:futures_cn:au", {"main": "2702"})
+    s.put("roll:futures_cn:ag", {"main": "2702"})
+    s.put("roll:futures_cn:cu", {"main": "2701"})
+    s.put("roll:futures_cn:IF", {"main": "2612"})
+    s.upsert_ibars("futures_cn", [IBar("au2702", now, D("612.4"), D("612.4"), D("612.4"), D("612.4"), 1)], "1h", "demo")
+    from ..markets import load_market as lm
+    fcn = lm("futures_cn")
+    au = fcn.instrument("au2702", "au")
+    s.record_fill("futures_cn", Fill(au, "buy", 3, D("609.80"), Fees(commission=D("30"))), "paper", "desk", ts=now - td(hours=5))
+    s.put("pos:futures_cn:paper:desk:au2702", {"symbol": "au2702", "mode": "paper", "tag": "desk", "side": 1,
+          "stop": "606.20", "take": None, "setup": "donchian@4h", "team": "4H 团队",
+          "opened": (now - td(hours=5)).isoformat(), "checked": now.isoformat(), "entry": "609.80"})
+    s.put("equity_now:futures_cn", {"equity": "3007710", "margin": "183720", "positions": {"au2702": 3}})
+    s.put("cycle:futures_cn", {"hour": now.isoformat(), "status": "ok", "detail": "演示", "at": (now + td(minutes=3)).isoformat()})
+    s.put("cycle:comex", {"hour": now.isoformat(), "status": "ok", "detail": "演示", "at": (now + td(minutes=3)).isoformat()})
+    for tag, px0, px1 in (("vegas@4h", "605.0", "611.2"), ("rsi_range@1h", "613.0", "610.4"), ("supertrend_chop@1h", "608.0", "606.9")):
+        s.record_fill("futures_cn", Fill(au, "buy", 2, D(px0), Fees(commission=D("20"))), "shadow", tag, ts=now - td(hours=30))
+        s.record_fill("futures_cn", Fill(au, "sell", 2, D(px1), Fees(commission=D("20"))), "shadow", tag, ts=now - td(hours=10))
+    rows = [(5, "4H 团队", "donchian@4h", "au2702", 1, "开仓 3 手 @ 609.80", "paper", "AI 复核未接入，按规则放行"),
+            (6, "4H 团队", "donchian@4h", "au2702", 1, "进场信号", "paper", ""),
+            (9, "1H 团队", "rsi_range@1h", "ag2702", -1, "风控拒绝", "paper", "打到止损会亏 0.52%，超过 0.4%"),
+            (12, "1H 团队", "vegas@1h", "cu2701", 1, "跳过", "shadow", "一手的止损亏损超过权益的 0.3%"),
+            (20, "4H 团队", "supertrend_chop@4h", "IF2612", -1, "进场信号", "shadow", "影子观察")]
+    for h, team, setup, sym, side, act, mode, why in rows:
+        s.log_decision(now - td(hours=h), "futures_cn", team, setup, sym, side, act, mode, why)

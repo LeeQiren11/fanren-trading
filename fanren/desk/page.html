@@ -72,7 +72,7 @@ const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const pct=v=>v==null?"—":(v>=0?"+":"")+(v*100).toFixed(2)+"%";
 const cls=v=>v==null?"":v>=0?"up":"down";
 const money=(v,c)=>v==null?"—":Number(v).toLocaleString("zh-CN",{maximumFractionDigits:0})+" "+esc(c||"");
-const JOB={preflight:"开盘前预检",open_buy:"开盘下单",intraday_exit:"盘中出场",evening_scan:"收盘后扫描"};
+const JOB={preflight:"开盘前预检",open_buy:"开盘下单",intraday_exit:"盘中出场",evening_scan:"收盘后扫描",calendar:"交易日历",equity:"收盘记权益",roll:"换月检查",research:"招式过关卡"};
 const TIER={formal:"正式",observation:"观察",rejected:"未过关"};
 const ST={ok:"完成",running:"进行中",failed:"失败",missed:"错过"};
 const SIDE={buy:"买",sell:"卖"};
@@ -116,7 +116,24 @@ function marketBlock(m){
     <div class="card"><h3>今日工作流 ${pre}</h3>${jobs}</div>
     <div class="card"><h3>最近成交</h3>${fills}</div>
     <div class="card"><h3>练习簿 · 本季度剩余试验 <b>${esc(m.budget_left)}</b>/40</h3>${lb}</div>
-  </div>`;
+  </div>${futBlock(m)}`;
+}
+const MODE={paper:"模拟盘",shadow:"影子"};
+function futBlock(m){
+  const f=m.futures; if(!f)return "";
+  const pos=f.positions.length?`<table><tr><th>合约</th><th>方向</th><th>招式</th><th>开仓价</th><th>止损</th></tr>${f.positions.map(p=>`<tr><td>${esc(p.symbol)}</td><td class="${p.side==1?"up":"down"}">${p.side==1?"多":"空"}</td><td>${esc(p.setup)}</td><td>${esc(p.entry)}</td><td>${esc(p.stop)}</td></tr>`).join("")}</table>`:`<div class="empty">模拟盘暂无持仓（招式过关并影子观察 7 天后才会下单）</div>`;
+  const mains=Object.entries(f.mains||{}).map(([k,v])=>`${esc(k)} → ${esc(v)}`).join("　")||"—";
+  const cyc=f.cycle&&f.cycle.at?`<span class="pill ${f.cycle.status==="ok"?"ok":"failed"}">${f.cycle.status==="ok"?"正常":"出错"}</span> <span class="sub">${esc(String(f.cycle.at).slice(5,16).replace("T"," "))} UTC</span>`:`<span class="pill">还没跑过</span>`;
+  const dec=f.decisions.length?`<table><tr><th>时间</th><th>团队</th><th>招式</th><th>合约</th><th>动作</th><th>账户</th><th>原因</th></tr>${f.decisions.map(x=>`<tr><td>${esc(String(x.ts).slice(5,16).replace("T"," "))}</td><td>${esc(x.team)}</td><td>${esc(x.setup)}</td><td>${esc(x.symbol)} <span class="${x.side==1?"up":"down"}">${x.side==1?"多":"空"}</span></td><td>${esc(x.action)}</td><td class="sub">${esc(MODE[x.mode]||x.mode)}</td><td class="sub">${esc(x.reason)}</td></tr>`).join("")}</table>`:`<div class="empty">还没有决策记录</div>`;
+  const sb=f.shadow_board.length?`<table><tr><th>招式</th><th>成交</th><th>持仓</th><th>影子收益</th></tr>${f.shadow_board.map(x=>`<tr><td>${esc(x.tag)}</td><td>${esc(x.fills)}</td><td>${esc(x.open)}</td><td class="${cls(x.pnl)}">${pct(x.pnl)}</td></tr>`).join("")}</table>`:`<div class="empty">影子账户还没有成交</div>`;
+  return `<div class="row">
+    <div class="card"><h3>持仓与保证金</h3>
+      <div class="sub">实时权益 <b>${money(f.equity_now,m.currency)}</b>　保证金 <b>${money(f.margin,m.currency)}</b>　挂单 ${esc(f.pending)}　影子持仓 ${esc(f.shadow_positions)}</div>
+      <div class="sub">主力合约：${mains}　金银比：<b>${f.gold_silver??"—"}</b></div>
+      <div class="sub" style="margin-bottom:8px">最近一次整点检查：${cyc}</div>${pos}</div>
+    <div class="card"><h3>影子成绩（每个招式自己的账户）</h3>${sb}</div>
+  </div>
+  <div class="row"><div class="card"><h3>决策日志</h3>${dec}</div></div>`;
 }
 function render(){
   if(!snap)return;

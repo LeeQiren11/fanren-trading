@@ -63,6 +63,29 @@ PrivateTmp=true
 WantedBy=multi-user.target
 UNIT
 
+say "交易服务（期货整点检查、每日任务）"
+cat > /etc/systemd/system/fanren-runner.service <<UNIT
+[Unit]
+Description=凡人修仙交易系统 交易服务（只做模拟盘）
+After=network-online.target
+
+[Service]
+User=$SVC_USER
+WorkingDirectory=$APP
+ExecStart=$VENV/bin/python -m fanren.run --db $DATA/fanren.db
+Restart=always
+RestartSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=$DATA /opt/fanren/logs
+PrivateTmp=true
+MemoryMax=1500M
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
 say "每日数据库备份（保留 14 天）"
 cat > /etc/systemd/system/fanren-backup.service <<UNIT
 [Unit]
@@ -87,8 +110,8 @@ UNIT
 
 systemctl daemon-reload
 systemctl enable --now fanren-backup.timer >/dev/null
-systemctl enable fanren-desk.service >/dev/null
-systemctl restart fanren-desk.service
+systemctl enable fanren-desk.service fanren-runner.service >/dev/null
+systemctl restart fanren-desk.service fanren-runner.service
 
 say "防火墙：只放行 SSH"
 ufw allow OpenSSH >/dev/null
