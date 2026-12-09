@@ -1,0 +1,43 @@
+# 国内期货插件配置（SimNow 仿真）。保证金、涨跌停、手续费交易所会随行情调整，上线前按当时公告核对。
+market_id = "futures_cn"
+name = "国内期货"
+timezone = "Asia/Shanghai"
+currency = "CNY"
+sessions = [["09:00", "10:15"], ["10:30", "11:30"], ["13:30", "15:00"]]
+slippage_bps = 3
+
+[products.au]   # 上期所黄金，元/克，1000 克/手
+multiplier = "1000"
+tick = "0.02"
+limit = "0.06"
+margin = "0.10"
+fee_per_lot = "10"
+sessions = [["09:00", "10:15"], ["10:30", "11:30"], ["13:30", "15:00"], ["21:00", "02:30"]]
+
+[products.ag]   # 上期所白银，元/千克，15 千克/手
+multiplier = "15"
+tick = "1"
+limit = "0.07"
+margin = "0.10"
+fee_rate = "0.00005"
+sessions = [["09:00", "10:15"], ["10:30", "11:30"], ["13:30", "15:00"], ["21:00", "02:30"]]
+
+[products.cu]   # 上期所铜，5 吨/手
+multiplier = "5"
+tick = "10"
+limit = "0.06"
+margin = "0.09"
+fee_rate = "0.00005"
+sessions = [["09:00", "10:15"], ["10:30", "11:30"], ["13:30", "15:00"], ["21:00", "01:00"]]
+
+[products.IF]   # 中金所沪深 300 股指期货，每点 300 元
+multiplier = "300"
+tick = "0.2"
+limit = "0.10"
+margin = "0.12"
+fee_rate = "0.000023"
+sessions = [["09:30", "11:30"], ["13:00", "15:00"]]
+
+[holidays]
+years_covered = []
+dates = []

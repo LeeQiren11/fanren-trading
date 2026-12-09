@@ -1,0 +1,15 @@
+[project]
+name = "fanren-trading"
+version = "0.1.0"
+description = "凡人修仙交易系统：A股/港股/美股/贵金属与期货 四市场模拟交易（只做模拟盘）"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+include = ["fanren*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

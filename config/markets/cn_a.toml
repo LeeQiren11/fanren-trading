@@ -1,0 +1,35 @@
+# A 股市场插件配置。交易所或券商调整规则时只改这里。上线前按当时公告核对一次。
+market_id = "cn_a"
+name = "A 股"
+timezone = "Asia/Shanghai"
+currency = "CNY"
+# 连续竞价时段（北京时间）
+sessions = [["09:30", "11:30"], ["13:00", "15:00"]]
+slippage_bps = 5
+
+[price_limit]
+main = "0.10"
+chinext = "0.20"
+star = "0.20"
+bse = "0.30"
+st_main = "0.10"     # 主板风险警示股 2026 年起由 5% 调整为 10%
+cbond = "0.20"
+
+[lot]
+default = 100
+star_min = 200
+star_step = 1
+cbond = 10
+
+[fees]
+commission_stock = "0.00025"   # 万 2.5，模拟口径
+commission_etf = "0.00025"
+commission_cbond = "0.0001"
+commission_min = "5"           # 每笔最低 5 元
+stamp_duty_sell = "0.0005"     # 印花税，仅股票卖出（2023-08-28 起）
+transfer_fee = "0.00001"       # 过户费，股票双向
+
+[holidays]
+# 休市日要每年按交易所公告补齐；预检会检查当年是否已覆盖。
+years_covered = []
+dates = []
