@@ -1,0 +1,69 @@
+"""AI review of paper-account proposals on the futures desk (handbook: team configuration).
+
+The rules decide WHAT to trade; the investment manager AI only decides whether to let a proposal
+through and at full or half size. It cannot add trades, move stops, or size up. One call per
+proposal, with the researcher's case and the opposing case (反方意见) written in the same answer:
+- missing or empty bear case -> half size;
+- AI not configured -> rules only, full size, noted;
+- AI configured but the call fails or the budget is used up -> rules only at half size, noted.
+Every answer is kept in the decision log, so the veto value can be measured later (被否决的后来怎样).
+"""
+from __future__ import annotations
+
+from typing import Callable
+
+from ..rules import indicators as ind
+from ..store import Store
+from .client import AIClient, AIError
+
+SYSTEM = """你是凡人修仙交易系统期货团队的投资经理。规则系统已经根据通过检验的招式提出一笔模拟盘交易。
+你只能做两件事：放行或否决；放行时可选全仓(1)或半仓(0.5)。你不能改止损、不能加仓、不能提出新交易。
+先替研究员写看多/看空的理由，再写最有力的反方意见，然后决定。只回答一个 JSON 对象：
+{"approve": true/false, "size": 1 或 0.5, "thesis": "一两句理由", "bear_case": "一两句反方意见", "confidence": 0到1}"""
+
+FAMILY = {"trend": "趋势研究员", "range": "区间研究员", "rotation": "轮动研究员"}
+
+
+def _context(store: Store, market: str, series: str, period: str) -> str:
+    bars = store.load_ibars(market, series, period, limit=120)
+    if len(bars) < 30:
+        return "行情不足"
+    c = [b.close for b in bars]
+    h, l = [b.high for b in bars], [b.low for b in bars]
+    a = ind.atr(h, l, c, 14)[-1]
+    r = ind.rsi(c, 14)[-1]
+    ax = ind.adx(h, l, c, 14)[-1]
+    chg = float(c[-1] / c[-21] - 1) if len(c) > 21 else 0.0
+    closes = ", ".join(str(x) for x in c[-12:])
+    return (f"最近 12 根收盘：{closes}；20 根涨跌 {chg:+.2%}；ATR14 {a:.3f}；RSI14 {r:.1f}；ADX14 {ax:.1f}"
+            if None not in (a, r, ax) else f"最近 12 根收盘：{closes}")
+
+
+def make_reviewer(store: Store, market: str, client: AIClient | None = None,
+                  family_of: Callable[[str], str] | None = None):
+    client = client or AIClient(store)
+
+    def review(p: dict) -> tuple[bool, str, float]:
+        if not client.configured:
+            return True, "AI 未配置，按规则放行", 1.0
+        setup, period = p["setup"].split("@")
+        product = "".join(ch for ch in p["symbol"] if ch.isalpha())
+        fam = family_of(setup) if family_of else "trend"
+        recent = store.db.execute("SELECT setup, symbol, action, reason FROM decisions WHERE market=? "
+                                  "ORDER BY id DESC LIMIT 6", (market,)).fetchall()
+        user = (f"市场：{market}；团队：{p['team']}；研究员：{FAMILY.get(fam, fam)}；招式：{p['setup']}\n"
+                f"合约：{p['symbol']}；方向：{'做多' if p['side'] == 1 else '做空'}；信号收盘价：{p['close']}；止损：{p['stop']}\n"
+                f"行情（{period}）：{_context(store, market, product + '.c', period)}\n"
+                f"最近决策：{'；'.join(f'{a} {b} {c} {d}' for a, b, c, d in recent) or '无'}")
+        try:
+            ans = client.chat_json(SYSTEM, user, market, "pm")
+        except AIError as e:
+            return True, f"AI 不可用（{e}），按规则半仓", 0.5
+        approve = bool(ans.get("approve"))
+        size = 0.5 if str(ans.get("size")) in ("0.5", ".5") else 1.0
+        bear = str(ans.get("bear_case") or "").strip()
+        if not bear:
+            size = 0.5
+        note = f"论点：{str(ans.get('thesis', ''))[:120]}｜反方：{bear[:120] or '未写，减半'}｜信心 {ans.get('confidence', '?')}"
+        return approve, note, size
+    return review

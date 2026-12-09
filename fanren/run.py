@@ -63,7 +63,11 @@ class Runner:
         p = self.plugins[m]
         today = datetime.now(timezone.utc).astimezone(p.tz).date()
         pre = self.store.job_status(f"{m}.preflight", today)
-        return FuturesDesk(self.store, m, self.feeds[m], self.cfg, plugin=p, paper_allowed=pre in (None, "ok"))
+        from .ai.futures_team import make_reviewer
+        from .rules.setups_futures import SETUPS
+        reviewer = make_reviewer(self.store, m, family_of=lambda s: SETUPS[s][1] if s in SETUPS else "trend")
+        return FuturesDesk(self.store, m, self.feeds[m], self.cfg, plugin=p, paper_allowed=pre in (None, "ok"),
+                           reviewer=reviewer)
 
     def hourly(self, now: datetime) -> None:
         hour = now.replace(minute=0, second=0, microsecond=0)

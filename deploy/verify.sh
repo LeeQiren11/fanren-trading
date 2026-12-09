@@ -8,6 +8,7 @@ echo "版本: $(git -C "$APP" rev-parse --short HEAD 2>/dev/null) 分支 $(git -
 echo "Python: $($VENV/bin/python -V 2>&1)"
 echo "交易台服务: $(systemctl is-active fanren-desk) / 开机自启 $(systemctl is-enabled fanren-desk 2>&1)"
 echo "交易服务: $(systemctl is-active fanren-runner) / 开机自启 $(systemctl is-enabled fanren-runner 2>&1)"
+echo "设置页: $(systemctl is-active fanren-settings)；AI 已配置: $([ -s $DATA/secrets.json ] && echo 是 || echo 否)；今日 AI 调用: $(sqlite3 "$DATA/fanren.db" "SELECT count(*)||' 次，失败 '||sum(ok=0) FROM ai_calls WHERE day=date('now')" 2>/dev/null)"
 echo "整点检查:"; for m in futures_cn comex; do echo "  $m: $(sqlite3 "$DATA/fanren.db" "SELECT v FROM kv WHERE k='cycle:$m'" 2>/dev/null | cut -c1-300)"; done
 echo "主力合约:"; sqlite3 "$DATA/fanren.db" "SELECT k, json_extract(v,'$.main') FROM kv WHERE k LIKE 'roll:%'" 2>/dev/null | sed 's/^/  /'
 echo "小时线条数:"; sqlite3 "$DATA/fanren.db" "SELECT market, symbol, period, count(*), max(ts) FROM ibars GROUP BY 1,2,3" 2>/dev/null | sed 's/^/  /'

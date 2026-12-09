@@ -97,7 +97,7 @@ class CycleReport:
 class FuturesDesk:
     def __init__(self, store: Store, market_id: str, feed: Feed, cfg: Optional[dict] = None,
                  limits: Optional[RiskLimits] = None,
-                 reviewer: Optional[Callable[[dict], tuple[bool, str]]] = None, plugin=None,
+                 reviewer: Optional[Callable[[dict], tuple]] = None, plugin=None,
                  paper_allowed: bool = True):
         self.store, self.mid, self.feed = store, market_id, feed
         self.cfg = cfg or load_paper()
@@ -112,7 +112,7 @@ class FuturesDesk:
         self.limits = limits or RiskLimits.load()
         Book(store)                    # makes sure the trials table exists
         # until the AI team is connected every paper proposal passes with this note
-        self.reviewer = reviewer or (lambda proposal: (True, "AI 复核未接入，按规则放行"))
+        self.reviewer = reviewer or (lambda proposal: (True, "AI 复核未接入，按规则放行", 1.0))
 
     # ---- symbols and accounts ---------------------------------------------------------------
     def inst(self, symbol: str) -> Instrument:
@@ -235,7 +235,7 @@ class FuturesDesk:
         limit = round_price(ref * (1 + CHASE * o["side"]), inst.tick)
         eq = acct.equity({sym: b.open})
         per = abs(ref - stop) * inst.multiplier
-        qty = int(eq * self.risk_per_trade / per) if per > 0 else 0
+        qty = int(eq * self.risk_per_trade * Decimal(str(o.get("size", 1.0))) / per) if per > 0 else 0
         if qty < 1:
             self._log(b.ts, o["team"], o["setup"], sym, o["side"], "跳过", mode,
                       f"一手的止损亏损 {per:.0f} 超过权益的 {self.risk_per_trade:.1%}", rep)
@@ -426,13 +426,14 @@ class FuturesDesk:
                             self._log(bars[i].ts, team, full, sym, e.side, "跳过", mode,
                                       f"该品种已归 {owner[0]['team']}", rep)
                             continue
-                        ok, note = self.reviewer({"market": self.mid, "setup": full, "team": team, "symbol": sym,
+                        ok, note, *rest = self.reviewer({"market": self.mid, "setup": full, "team": team, "symbol": sym,
                                                   "side": e.side, "close": str(bars[i].close), "stop": str(e.stop)})
+                        size = float(rest[0]) if rest else 1.0
                         if not ok:
                             self._log(bars[i].ts, team, full, sym, e.side, "AI 否决", mode, note, rep)
                             continue
                     else:
-                        note = "影子观察"
+                        note, size = "影子观察", 1.0
                     con = [b for b in self._bars(sym, "1h", 50) if b.ts <= bars[i].ts]
                     ref = con[-1].close if con else bars[i].close
                     ratio = e.stop / bars[i].close
@@ -440,7 +441,7 @@ class FuturesDesk:
                              "after": bars[i].ts.isoformat(), "ref": str(ref),
                              "stop": str(round_price(ref * ratio, self.inst(sym).tick)),
                              "take": None if e.take is None else str(round_price(ref * e.take / bars[i].close, self.inst(sym).tick)),
-                             "setup": full, "team": team, "why": note}
+                             "setup": full, "team": team, "why": note, "size": size}
                     self._queue(order)
                     pend.append(order)
                     self._log(bars[i].ts, team, full, sym, e.side, "进场信号", mode, note, rep)

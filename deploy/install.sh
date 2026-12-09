@@ -72,6 +72,7 @@ After=network-online.target
 [Service]
 User=$SVC_USER
 WorkingDirectory=$APP
+Environment=FANREN_SECRETS=$DATA/secrets.json
 ExecStart=$VENV/bin/python -m fanren.run --db $DATA/fanren.db
 Restart=always
 RestartSec=30
@@ -81,6 +82,29 @@ ProtectHome=true
 ReadWritePaths=$DATA /opt/fanren/logs
 PrivateTmp=true
 MemoryMax=1500M
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+say "设置页（127.0.0.1:8091，填 AI 中转站密钥）"
+cat > /etc/systemd/system/fanren-settings.service <<UNIT
+[Unit]
+Description=凡人修仙交易系统 设置页（只监听本机 8091）
+After=network-online.target
+
+[Service]
+User=$SVC_USER
+WorkingDirectory=$APP
+Environment=FANREN_SECRETS=$DATA/secrets.json
+ExecStart=$VENV/bin/python -m fanren.desk.settings --db $DATA/fanren.db --port 8091
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=$DATA
+PrivateTmp=true
 
 [Install]
 WantedBy=multi-user.target
@@ -110,8 +134,8 @@ UNIT
 
 systemctl daemon-reload
 systemctl enable --now fanren-backup.timer >/dev/null
-systemctl enable fanren-desk.service fanren-runner.service >/dev/null
-systemctl restart fanren-desk.service fanren-runner.service
+systemctl enable fanren-desk.service fanren-runner.service fanren-settings.service >/dev/null
+systemctl restart fanren-desk.service fanren-runner.service fanren-settings.service
 
 say "防火墙：只放行 SSH"
 ufw allow OpenSSH >/dev/null
