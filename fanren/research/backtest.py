@@ -9,7 +9,10 @@ Timeline of one bar i (no look-ahead):
    cannot be sold either;
 3. at the close: the strategy's signals for bar i are read and queued for bar i+1.
 
-First version: long only (stocks, ETFs, and long futures). Shorts come with the futures desk.
+Longs everywhere; shorts (Entry.side = -1) only where the plugin allows them (futures). Bars may be
+daily bars (``.day`` a date) or intraday bars (``.day`` the bar-end datetime): the engine only orders
+them. For short trades every rule is mirrored: stop above, take below, a locked limit-up bar cannot be
+bought back.
 """
 from __future__ import annotations
 
@@ -18,7 +21,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Callable, Optional, Sequence
 
-from ..core.ledger import Account
+from ..core.ledger import Account, LedgerError
 from ..core.matcher import Bar, Fill, Order, Reject, match_bar
 from ..markets.base import Fees, Instrument, MarketPlugin, d, money, round_price
 
@@ -27,6 +30,7 @@ from ..markets.base import Fees, Instrument, MarketPlugin, d, money, round_price
 class Entry:
     stop: Decimal
     take: Optional[Decimal] = None
+    side: int = 1          # 1 long, -1 short
 
 
 @dataclass
@@ -55,6 +59,13 @@ class Trade:
     qty: int
     pnl: Decimal = Decimal(0)
     reason: str = ""
+    side: int = 1
+
+    @property
+    def ret(self) -> Optional[float]:
+        if self.exit_px is None:
+            return None
+        return float(self.exit_px / self.entry_px - 1) * self.side
 
 
 @dataclass
@@ -101,8 +112,9 @@ def _bar(bars, i) -> Bar:
 def run_backtest(plugin: MarketPlugin, inst: Instrument, bars: Sequence, sig: Signals,
                  start: int, end: int, costs: Costs = Costs(),
                  capital: Decimal = Decimal(1_000_000)) -> Result:
-    if plugin.can_short(inst) is False and any(getattr(e, "side", 1) != 1 for e in sig.entries if e):
+    if not plugin.can_short(inst) and any(e.side != 1 for e in sig.entries if e):
         raise ValueError("short entries are not supported in this market")
+    margined = plugin.margin_rate(inst) is not None
     acct = Account(plugin, capital)
     res = Result()
     start = max(start, sig.warmup, 1)
@@ -112,12 +124,12 @@ def run_backtest(plugin: MarketPlugin, inst: Instrument, bars: Sequence, sig: Si
     take: Optional[Decimal] = None
     open_trade: Optional[Trade] = None
 
-    def close_trade(fill: Fill, day: date, reason: str) -> None:
+    def close_trade(fill: Fill, day, reason: str) -> None:
         nonlocal open_trade, stop, take
         acct.apply(fill)
         if open_trade:
             open_trade.exit_day, open_trade.exit_px, open_trade.reason = day, fill.price, reason
-            open_trade.pnl = (fill.price - open_trade.entry_px) * fill.qty * inst.multiplier
+            open_trade.pnl = (fill.price - open_trade.entry_px) * fill.qty * inst.multiplier * open_trade.side
             open_trade = None
         stop = take = None
 
@@ -125,9 +137,11 @@ def run_backtest(plugin: MarketPlugin, inst: Instrument, bars: Sequence, sig: Si
         b = bars[i]
         mb = _bar(bars, i)
         pos = acct.position(inst)
+        held = abs(pos.qty)
+        out_side = "sell" if pos.qty > 0 else "buy"
 
-        if pos.qty > 0 and pending_exit:
-            r = match_bar(plugin, Order(inst, "sell", pos.qty), mb, sellable=pos.sellable)
+        if held and pending_exit:
+            r = match_bar(plugin, Order(inst, out_side, held), mb, sellable=pos.sellable)
             if isinstance(r, Fill):
                 close_trade(_stressed(plugin, r, costs.mult), b.day, "exit")
                 pending_exit = False
@@ -135,38 +149,47 @@ def run_backtest(plugin: MarketPlugin, inst: Instrument, bars: Sequence, sig: Si
         pos = acct.position(inst)
         if pending_entry and pos.qty == 0:
             entry, sig_close = pending_entry
-            limit = round_price(sig_close * (1 + costs.chase), inst.tick)
+            limit = round_price(sig_close * (1 + costs.chase * entry.side), inst.tick)
             eq = acct.equity({inst.symbol: d(b.open)})
             qty = int(eq * costs.alloc / (limit * inst.multiplier))
-            r = match_bar(plugin, Order(inst, "buy", qty, limit), mb)
+            r = match_bar(plugin, Order(inst, "buy" if entry.side == 1 else "sell", qty, limit), mb)
             if isinstance(r, Fill):
                 f = _stressed(plugin, r, costs.mult)
-                if f.price * f.qty + f.fees.total <= acct.cash:
-                    acct.apply(f)
+                ok = margined or f.price * f.qty + f.fees.total <= acct.cash
+                if ok:
+                    try:
+                        acct.apply(f)
+                    except LedgerError:
+                        ok = False
+                if ok:
                     stop, take = entry.stop, entry.take
-                    open_trade = Trade(b.day, None, f.price, None, f.qty)
+                    open_trade = Trade(b.day, None, f.price, None, f.qty, side=entry.side)
                     res.trades.append(open_trade)
         pending_entry = None
 
         pos = acct.position(inst)
-        if pos.qty > 0 and stop is not None:
+        if pos.qty and stop is not None:
+            long_ = pos.qty > 0
             lim = plugin.price_limits(inst, mb.prev_close)
-            locked_down = lim is not None and mb.high <= lim[0]
-            hit_stop = mb.low <= stop
-            hit_take = take is not None and mb.high >= take
-            if (hit_stop or hit_take) and (pos.sellable < pos.qty or locked_down):
-                pending_exit = True                       # T+1 or limit-down: try again next open
+            locked = lim is not None and ((long_ and mb.high <= lim[0]) or (not long_ and mb.low >= lim[1]))
+            hit_stop = mb.low <= stop if long_ else mb.high >= stop
+            hit_take = take is not None and (mb.high >= take if long_ else mb.low <= take)
+            side = "sell" if long_ else "buy"
+            if (hit_stop or hit_take) and (pos.sellable < abs(pos.qty) and not plugin.can_short(inst) or locked):
+                pending_exit = True                       # T+1 or locked limit: try again next open
             elif hit_stop:
-                px = max(min(mb.open, stop), lim[0]) if lim else min(mb.open, stop)
-                fill = Fill(inst, "sell", pos.qty, px, plugin.fees(inst, "sell", pos.qty, px))
+                px = min(mb.open, stop) if long_ else max(mb.open, stop)
+                if lim:
+                    px = min(max(px, lim[0]), lim[1])
+                fill = Fill(inst, side, abs(pos.qty), px, plugin.fees(inst, side, abs(pos.qty), px))
                 close_trade(_stressed(plugin, fill, costs.mult), b.day, "stop")
             elif hit_take:
-                px = max(mb.open, take)
-                fill = Fill(inst, "sell", pos.qty, px, plugin.fees(inst, "sell", pos.qty, px))
+                px = max(mb.open, take) if long_ else min(mb.open, take)
+                fill = Fill(inst, side, abs(pos.qty), px, plugin.fees(inst, side, abs(pos.qty), px))
                 close_trade(_stressed(plugin, fill, costs.mult), b.day, "take")
 
         pos = acct.position(inst)
-        if pos.qty > 0 and sig.exits[i]:
+        if pos.qty and sig.exits[i]:
             pending_exit = True
         if pos.qty == 0 and sig.entries[i] is not None:
             pending_entry = (sig.entries[i], d(b.close))
