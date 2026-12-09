@@ -1,0 +1,166 @@
+"""Local storage (SQLite, standard library). One file per server, e.g. /opt/fanren/data/fanren.db.
+
+Prices and money are stored as TEXT so Decimal values round-trip exactly.
+Tables: bars, calendar, fills, equity, job_runs.
+"""
+from __future__ import annotations
+
+import sqlite3
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+from typing import Iterable, Optional
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS bars (
+  market TEXT NOT NULL, symbol TEXT NOT NULL, period TEXT NOT NULL, day TEXT NOT NULL,
+  adjust TEXT NOT NULL DEFAULT 'none',
+  open TEXT NOT NULL, high TEXT NOT NULL, low TEXT NOT NULL, close TEXT NOT NULL,
+  volume INTEGER NOT NULL, amount TEXT, source TEXT NOT NULL, estimated INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (market, symbol, period, day, adjust)
+);
+CREATE TABLE IF NOT EXISTS calendar (
+  market TEXT NOT NULL, day TEXT NOT NULL, is_open INTEGER NOT NULL, source TEXT NOT NULL,
+  PRIMARY KEY (market, day)
+);
+CREATE TABLE IF NOT EXISTS fills (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, market TEXT NOT NULL, ts TEXT NOT NULL, symbol TEXT NOT NULL,
+  side TEXT NOT NULL, qty INTEGER NOT NULL, price TEXT NOT NULL, fees TEXT NOT NULL,
+  mode TEXT NOT NULL, tag TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS equity (
+  market TEXT NOT NULL, day TEXT NOT NULL, equity TEXT NOT NULL, PRIMARY KEY (market, day)
+);
+CREATE TABLE IF NOT EXISTS job_runs (
+  job TEXT NOT NULL, run_day TEXT NOT NULL, status TEXT NOT NULL,
+  started TEXT, finished TEXT, detail TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (job, run_day)
+);
+"""
+
+
+@dataclass(frozen=True)
+class StoredBar:
+    symbol: str
+    day: date
+    open: Decimal
+    high: Decimal
+    low: Decimal
+    close: Decimal
+    volume: int
+    estimated: bool = False
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+class Store:
+    def __init__(self, path: str | Path = ":memory:"):
+        if str(path) != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False)
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.executescript(SCHEMA)
+
+    @contextmanager
+    def tx(self):
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            yield self.db
+            self.db.execute("COMMIT")
+        except BaseException:
+            self.db.execute("ROLLBACK")
+            raise
+
+    # ---- bars -------------------------------------------------------------------------
+    def upsert_bars(self, market: str, bars: Iterable, period: str = "day", adjust: str = "none",
+                    source: str = "", estimated: bool = False) -> int:
+        """bars: objects with symbol, day, open, high, low, close, volume (e.g. tencent DailyBar).
+        Data from a fallback source is stored with estimated=True; strategies must not open on it."""
+        n = 0
+        with self.tx() as db:
+            for b in bars:
+                db.execute(
+                    "INSERT INTO bars(market,symbol,period,day,adjust,open,high,low,close,volume,amount,source,estimated)"
+                    " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(market,symbol,period,day,adjust) DO UPDATE SET"
+                    " open=excluded.open, high=excluded.high, low=excluded.low, close=excluded.close,"
+                    " volume=excluded.volume, amount=excluded.amount, source=excluded.source, estimated=excluded.estimated",
+                    (market, b.symbol, period, b.day.isoformat(), adjust, str(b.open), str(b.high), str(b.low),
+                     str(b.close), int(b.volume), str(getattr(b, "amount", "") or "") or None, source, int(estimated)))
+                n += 1
+        return n
+
+    def load_bars(self, market: str, symbol: str, start: Optional[date] = None, end: Optional[date] = None,
+                  period: str = "day", adjust: str = "none") -> list[StoredBar]:
+        q = ("SELECT symbol,day,open,high,low,close,volume,estimated FROM bars"
+             " WHERE market=? AND symbol=? AND period=? AND adjust=?")
+        args: list = [market, symbol, period, adjust]
+        if start:
+            q += " AND day>=?"
+            args.append(start.isoformat())
+        if end:
+            q += " AND day<=?"
+            args.append(end.isoformat())
+        rows = self.db.execute(q + " ORDER BY day", args).fetchall()
+        return [StoredBar(r[0], date.fromisoformat(r[1]), Decimal(r[2]), Decimal(r[3]), Decimal(r[4]),
+                          Decimal(r[5]), r[6], bool(r[7])) for r in rows]
+
+    def last_bar_day(self, market: str, period: str = "day") -> Optional[date]:
+        r = self.db.execute("SELECT MAX(day) FROM bars WHERE market=? AND period=?", (market, period)).fetchone()
+        return date.fromisoformat(r[0]) if r and r[0] else None
+
+    # ---- calendar -----------------------------------------------------------------------
+    def save_calendar(self, market: str, days: dict[date, bool], source: str) -> None:
+        with self.tx() as db:
+            for d, is_open in days.items():
+                db.execute("INSERT INTO calendar VALUES(?,?,?,?) ON CONFLICT(market,day) DO UPDATE SET"
+                           " is_open=excluded.is_open, source=excluded.source",
+                           (market, d.isoformat(), int(is_open), source))
+
+    def holidays(self, market: str, year: int) -> Optional[list[date]]:
+        """Weekday closures for the year, or None when the year is not fully stored."""
+        rows = self.db.execute("SELECT day,is_open FROM calendar WHERE market=? AND day LIKE ?",
+                               (market, f"{year}-%")).fetchall()
+        expected = (date(year, 12, 31) - date(year, 1, 1)).days + 1
+        if len(rows) != expected:
+            return None
+        return sorted(date.fromisoformat(d) for d, o in rows
+                      if not o and date.fromisoformat(d).weekday() < 5)
+
+    # ---- ledger journal -----------------------------------------------------------------
+    def record_fill(self, market: str, fill, mode: str, tag: str = "") -> None:
+        if mode not in ("backtest", "shadow", "paper"):
+            raise ValueError("mode must be backtest / shadow / paper")
+        self.db.execute("INSERT INTO fills(market,ts,symbol,side,qty,price,fees,mode,tag) VALUES(?,?,?,?,?,?,?,?,?)",
+                        (market, _now(), fill.inst.symbol, fill.side, fill.qty, str(fill.price),
+                         str(fill.fees.total), mode, tag))
+
+    def record_equity(self, market: str, day: date, equity: Decimal) -> None:
+        self.db.execute("INSERT INTO equity VALUES(?,?,?) ON CONFLICT(market,day) DO UPDATE SET equity=excluded.equity",
+                        (market, day.isoformat(), str(equity)))
+
+    # ---- job runs (used by the scheduler) -------------------------------------------------
+    def job_status(self, job: str, run_day: date) -> Optional[str]:
+        r = self.db.execute("SELECT status FROM job_runs WHERE job=? AND run_day=?",
+                            (job, run_day.isoformat())).fetchone()
+        return r[0] if r else None
+
+    def claim_job(self, job: str, run_day: date) -> bool:
+        """Atomically mark a job as running for the day. False if it already ran / is running."""
+        try:
+            self.db.execute("INSERT INTO job_runs(job,run_day,status,started) VALUES(?,?,?,?)",
+                            (job, run_day.isoformat(), "running", _now()))
+            return True
+        except sqlite3.IntegrityError:
+            return False
+
+    def finish_job(self, job: str, run_day: date, status: str, detail: str = "") -> None:
+        self.db.execute("UPDATE job_runs SET status=?, finished=?, detail=? WHERE job=? AND run_day=?",
+                        (status, _now(), detail[:2000], job, run_day.isoformat()))
+
+    def mark_missed(self, job: str, run_day: date) -> None:
+        self.db.execute("INSERT OR IGNORE INTO job_runs(job,run_day,status,detail) VALUES(?,?,?,?)",
+                        (job, run_day.isoformat(), "missed", "window passed"))

@@ -121,10 +121,17 @@ class MarketPlugin(ABC):
         return parse_sessions(self.cfg["sessions"])
 
     def holidays(self) -> set[date]:
-        return {date.fromisoformat(x) for x in self.cfg.get("holidays", {}).get("dates", [])}
+        cfg = {date.fromisoformat(x) for x in self.cfg.get("holidays", {}).get("dates", [])}
+        return cfg | self.__dict__.get("_extra_holidays", set())
 
     def holiday_years(self) -> set[int]:
-        return set(self.cfg.get("holidays", {}).get("years_covered", []))
+        cfg = set(self.cfg.get("holidays", {}).get("years_covered", []))
+        return cfg | self.__dict__.get("_extra_years", set())
+
+    def apply_calendar(self, year: int, closed_weekdays: list[date]) -> None:
+        """Add an official calendar (e.g. from the store, filled by fanren.data.cn_calendar)."""
+        self.__dict__.setdefault("_extra_holidays", set()).update(closed_weekdays)
+        self.__dict__.setdefault("_extra_years", set()).add(year)
 
     def is_trading_day(self, day: date) -> bool:
         return day.weekday() < 5 and day not in self.holidays()

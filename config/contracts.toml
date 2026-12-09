@@ -1,0 +1,3 @@
+# 已锁定的策略核心参数指纹。只有操作者能改；AI 与自我进化流程不能写这里。
+# 锁定方法：python3 -c "from fanren.rules.contract import toml_entry; print(toml_entry('名字', {...}))"
+# 把输出贴到下面。改了核心参数就必须换策略名，重新过八道关卡并计入试验预算。
