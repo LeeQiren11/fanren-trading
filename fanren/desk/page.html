@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>凡人修仙交易系统 · 交易台</title>
+<style>
+:root{
+  --bg:#05070d;--panel:#0b1020;--line:#1b2440;--ink:#d8e2ff;--dim:#7d8bb0;
+  --accent:#38e1ff;--accent2:#b46bff;--up:#20e3a2;--down:#ff4d6d;--warn:#ffc04d;
+  --glow:0 0 14px rgba(56,225,255,.35);--font:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif;
+}
+body.biz{
+  --bg:#000;--panel:#0e0e0e;--line:#262626;--ink:#ededed;--dim:#8a8a8a;
+  --accent:#ffffff;--accent2:#bdbdbd;--up:#2fbf71;--down:#e5484d;--warn:#d9a441;--glow:none;
+}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:14px/1.5 var(--font)}
+body:not(.biz){background:radial-gradient(1200px 600px at 10% -10%,#132150 0,transparent 60%),radial-gradient(900px 500px at 110% 10%,#2a1150 0,transparent 55%),var(--bg)}
+header{display:flex;align-items:center;gap:18px;padding:14px 24px;border-bottom:1px solid var(--line)}
+.brand{font-size:20px;font-weight:700;letter-spacing:2px;color:var(--accent);text-shadow:var(--glow)}
+.badge{font-size:12px;padding:2px 8px;border:1px solid var(--line);border-radius:999px;color:var(--dim)}
+.badge.demo{color:var(--warn);border-color:var(--warn)}
+nav{display:flex;gap:4px;margin-left:12px;flex-wrap:wrap}
+nav button{background:none;border:1px solid transparent;color:var(--dim);padding:6px 14px;border-radius:8px;cursor:pointer;font:inherit}
+nav button.on{color:var(--ink);border-color:var(--accent);box-shadow:var(--glow)}
+.sp{flex:1}
+#theme{background:none;border:1px solid var(--line);color:var(--dim);padding:5px 12px;border-radius:8px;cursor:pointer;font:inherit}
+main{padding:20px 24px;display:grid;gap:16px}
+.row{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}
+body:not(.biz) .card{box-shadow:inset 0 0 0 1px rgba(56,225,255,.05),0 8px 30px rgba(0,0,0,.35)}
+.card h3{margin:0 0 10px;font-size:13px;font-weight:600;color:var(--dim);letter-spacing:1px}
+.big{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
+.sub{color:var(--dim);font-size:12px}
+.up{color:var(--up)}.down{color:var(--down)}.warn{color:var(--warn)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--dim)}
+.dot.open{background:var(--up);box-shadow:0 0 8px var(--up)}
+.rowtop{align-items:start}
+.desk{cursor:pointer;transition:border-color .2s}
+.desk:hover{border-color:var(--accent)}
+canvas{width:100%;height:120px;display:block}
+canvas.tall{height:220px}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--dim);font-weight:500}
+.pill{font-size:12px;padding:1px 8px;border-radius:999px;border:1px solid var(--line)}
+.pill.ok{color:var(--up);border-color:var(--up)}.pill.running{color:var(--accent);border-color:var(--accent)}
+.pill.failed,.pill.missed{color:var(--down);border-color:var(--down)}
+.pill.formal{color:var(--up);border-color:var(--up)}.pill.observation{color:var(--warn);border-color:var(--warn)}.pill.rejected{color:var(--dim)}
+.mk{margin-bottom:6px;font-weight:600}
+.empty{color:var(--dim);font-size:13px;padding:8px 0}
+footer{padding:10px 24px;color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">凡人修仙交易系统</div>
+  <span class="badge" id="mode">模拟盘</span>
+  <span class="badge demo" id="demo" hidden>演示数据</span>
+  <nav id="nav"></nav>
+  <div class="sp"></div>
+  <span class="sub" id="gen"></span>
+  <button id="theme"></button>
+</header>
+<main id="main"><div class="empty">读取中…</div></main>
+<footer>只看不操作。所有数据来自本机数据库，每 15 秒刷新，标签页在后台时暂停。</footer>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pct=v=>v==null?"—":(v>=0?"+":"")+(v*100).toFixed(2)+"%";
+const cls=v=>v==null?"":v>=0?"up":"down";
+const money=(v,c)=>v==null?"—":Number(v).toLocaleString("zh-CN",{maximumFractionDigits:0})+" "+esc(c||"");
+const JOB={preflight:"开盘前预检",open_buy:"开盘下单",intraday_exit:"盘中出场",evening_scan:"收盘后扫描"};
+const TIER={formal:"正式",observation:"观察",rejected:"未过关"};
+const ST={ok:"完成",running:"进行中",failed:"失败",missed:"错过"};
+const SIDE={buy:"买",sell:"卖"};
+
+let snap=null, tab=localStorage.getItem("fanren_tab")||"总览", lastBody="";
+function setTheme(t){document.body.classList.toggle("biz",t==="biz");$("#theme").textContent=t==="biz"?"切换霓虹":"切换商务";localStorage.setItem("fanren_theme",t)}
+const q=new URLSearchParams(location.search);
+setTheme(location.pathname==="/biz"?"biz":location.pathname==="/neon"||q.has("neon")?"neon":(localStorage.getItem("fanren_theme")||"neon"));
+$("#theme").onclick=()=>{setTheme(document.body.classList.contains("biz")?"neon":"biz");draw()};
+
+function nav(){
+  const tabs=["总览",...snap.desks.map(d=>d.name)];
+  if(!tabs.includes(tab))tab="总览";
+  $("#nav").innerHTML=tabs.map(t=>`<button class="${t===tab?"on":""}" data-t="${esc(t)}">${esc(t)}</button>`).join("");
+  $("#nav").querySelectorAll("button").forEach(b=>b.onclick=()=>go(b.dataset.t));
+}
+function go(t){tab=t;localStorage.setItem("fanren_tab",t);render()}
+
+function overview(){
+  const tot=snap.totals.map(t=>`<div class="card"><h3>总权益 · ${esc(t.currency)}</h3><div class="big">${money(t.equity,t.currency)}</div><div class="${cls(t.change)}">今日 ${pct(t.change)}</div></div>`).join("");
+  const desks=snap.desks.map(d=>{
+    const ms=d.markets.map(m=>`<div style="margin-top:8px"><span class="dot ${m.open?"open":""}"></span>${esc(m.name)}
+      <span class="sub">${m.open?"交易中":m.trading_day?"休市时段":"非交易日"} · 当地 ${esc(m.local_time)}</span>
+      <div><b>${money(m.equity,m.currency)}</b> <span class="${cls(m.day_change)}">${pct(m.day_change)}</span></div>
+      <canvas data-curve="${esc(m.id)}"></canvas></div>`).join("");
+    return `<div class="card desk" data-desk="${esc(d.name)}"><h3>${esc(d.name)}</h3>${ms}</div>`}).join("");
+  return `<div class="row">${tot}</div><div class="row rowtop">${desks}</div>`;
+}
+function marketBlock(m){
+  const pre=m.preflight?`<span class="pill ${m.preflight.ok?"ok":"failed"}">${m.preflight.ok?"预检通过":"预检未过"}</span>`:`<span class="pill">今日未预检</span>`;
+  const ORD=Object.keys(JOB);m.jobs.sort((a,b)=>(ORD.indexOf(a.job)+99*(ORD.indexOf(a.job)<0))-(ORD.indexOf(b.job)+99*(ORD.indexOf(b.job)<0)));
+  const jobs=m.jobs.length?`<table><tr><th>任务</th><th>状态</th><th>说明</th></tr>${m.jobs.map(j=>`<tr><td>${esc(JOB[j.job]||j.job)}</td><td><span class="pill ${esc(j.status)}">${esc(ST[j.status]||j.status)}</span></td><td class="sub">${esc(j.detail)}</td></tr>`).join("")}</table>`:`<div class="empty">今天还没有任务记录</div>`;
+  const fills=m.fills.length?`<table><tr><th>时间</th><th>代码</th><th>方向</th><th>数量</th><th>价格</th><th>来源</th></tr>${m.fills.map(f=>`<tr><td>${esc(String(f.ts).slice(5,16).replace("T"," "))}</td><td>${esc(f.symbol)}</td><td class="${f.side==="buy"?"up":"down"}">${esc(SIDE[f.side]||f.side)}</td><td>${esc(f.qty)}</td><td>${esc(f.price)}</td><td class="sub">${esc(f.tag)}</td></tr>`).join("")}</table>`:`<div class="empty">还没有成交</div>`;
+  const lb=m.leaderboard.length?`<table><tr><th>招式</th><th>级别</th><th>过关</th></tr>${m.leaderboard.map(r=>`<tr><td>${esc(r.name)}</td><td><span class="pill ${esc(r.tier)}">${esc(TIER[r.tier]||r.tier)}</span></td><td>${esc(r.gates_passed)}/8</td></tr>`).join("")}</table>`:`<div class="empty">练习簿还是空的</div>`;
+  return `<div class="row">
+    <div class="card"><h3>${esc(m.name)} · 权益</h3><div class="big">${money(m.equity,m.currency)}</div>
+      <div><span class="${cls(m.day_change)}">今日 ${pct(m.day_change)}</span> <span class="sub">· <span class="dot ${m.open?"open":""}"></span>${m.open?"交易中":m.trading_day?"休市时段":"非交易日"} · 当地 ${esc(m.local_time)} (${esc(m.tz)})</span></div>
+      <canvas class="tall" data-curve="${esc(m.id)}"></canvas></div>
+  </div>
+  <div class="row">
+    <div class="card"><h3>今日工作流 ${pre}</h3>${jobs}</div>
+    <div class="card"><h3>最近成交</h3>${fills}</div>
+    <div class="card"><h3>练习簿 · 本季度剩余试验 <b>${esc(m.budget_left)}</b>/40</h3>${lb}</div>
+  </div>`;
+}
+function render(){
+  if(!snap)return;
+  nav();
+  const d=snap.desks.find(x=>x.name===tab);
+  $("#main").innerHTML=d?d.markets.map(marketBlock).join(""):overview();
+  document.querySelectorAll(".desk").forEach(c=>c.onclick=()=>go(c.dataset.desk));
+  draw();
+}
+function draw(){
+  if(!snap)return;
+  const css=getComputedStyle(document.body);
+  const byId={};snap.desks.forEach(d=>d.markets.forEach(m=>byId[m.id]=m));
+  document.querySelectorAll("canvas[data-curve]").forEach(cv=>{
+    const m=byId[cv.dataset.curve];const pts=(m&&m.curve)||[];
+    const r=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
+    cv.width=w*r;cv.height=h*r;const g=cv.getContext("2d");g.scale(r,r);g.clearRect(0,0,w,h);
+    if(pts.length<2){g.fillStyle=css.getPropertyValue("--dim");g.font="12px sans-serif";g.fillText("暂无权益记录",4,h/2);return}
+    const v=pts.map(p=>p[1]),lo=Math.min(...v),hi=Math.max(...v),span=hi-lo||1;
+    const X=i=>4+i*(w-8)/(v.length-1),Y=y=>h-6-(y-lo)/span*(h-12);
+    const col=(v[v.length-1]>=v[0]?css.getPropertyValue("--up"):css.getPropertyValue("--down")).trim();
+    const grad=g.createLinearGradient(0,0,0,h);grad.addColorStop(0,col+"55");grad.addColorStop(1,col+"00");
+    g.beginPath();v.forEach((y,i)=>i?g.lineTo(X(i),Y(y)):g.moveTo(X(i),Y(y)));
+    g.lineTo(X(v.length-1),h);g.lineTo(X(0),h);g.closePath();g.fillStyle=grad;g.fill();
+    g.beginPath();v.forEach((y,i)=>i?g.lineTo(X(i),Y(y)):g.moveTo(X(i),Y(y)));
+    g.strokeStyle=col;g.lineWidth=1.6;if(!document.body.classList.contains("biz")){g.shadowColor=col;g.shadowBlur=8}g.stroke();
+  });
+}
+let busy=false;
+async function load(){
+  if(busy||document.hidden)return;busy=true;
+  try{
+    const r=await fetch("/api/snapshot",{cache:"no-store"});const body=await r.text();
+    if(body!==lastBody){lastBody=body;snap=JSON.parse(body);
+      $("#mode").textContent=snap.mode;$("#demo").hidden=!snap.demo;render()}
+    $("#gen").textContent="更新于 "+new Date(snap.generated).toLocaleTimeString("zh-CN");
+  }catch(e){$("#gen").textContent="连接中断，稍后重试"}
+  finally{busy=false}
+}
+load();setInterval(load,15000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)load()});
+let rz;window.addEventListener("resize",()=>{clearTimeout(rz);rz=setTimeout(draw,150)});
+</script>
+</body>
+</html>
