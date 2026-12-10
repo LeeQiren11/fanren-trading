@@ -146,9 +146,21 @@ def open_interest(product: str, today: date, client: PoliteClient | None = None)
 
 # ---- COMEX (Yahoo, Sina backup) -----------------------------------------------------------
 
+def comex_contract_ticker(symbol: str, products) -> str:
+    """Translate a local product + YYMM into a Yahoo CME delivery-month ticker."""
+    match = re.fullmatch(r"([A-Z]+)([0-9]{2})(0[1-9]|1[0-2])", symbol)
+    if not match or match[1] not in products:
+        raise SourceError(f"{symbol}: expected configured COMEX product and delivery month")
+    product, year, month = match.groups()
+    letter = "FGHJKMNQUVXZ"[int(month) - 1]
+    return f"{product}{letter}{year}.CMX"
+
+
 def parse_yahoo(payload, symbol: str, step: timedelta) -> list[IBar]:
     try:
         res = payload["chart"]["result"][0]
+        if symbol.endswith(".CMX") and res.get("meta", {}).get("symbol") != symbol:
+            raise SourceError(f"{symbol}: response contract identity mismatch")
         ts = res.get("timestamp") or []
         q = res["indicators"]["quote"][0]
     except (KeyError, TypeError, IndexError) as e:

@@ -51,12 +51,18 @@ def load_paper(path: Path = PAPER) -> dict:
     return tomllib.loads(path.read_text(encoding="utf-8"))
 
 
+class StaleFeed(F.SourceError):
+    """A feed responded without a current closed bar."""
+
+
 @dataclass
 class Feed:
     """Where bars come from. The real feed calls Sina/Yahoo; tests pass fakes."""
     signal_1h: Callable[[str], list]            # product -> hourly bars of the continuous series
     contract_1h: Callable[[str], list]          # traded symbol -> hourly bars
     open_interest: Callable[[str, date], dict] = lambda product, day: {}
+    # Live COMEX uses explicit delivery months. Isolated simulation feeds may supply their own symbols.
+    delivery_months: dict[str, str] | None = None
 
 
 def real_feed(market_id: str, cfg: dict) -> Feed:
@@ -77,9 +83,15 @@ def real_feed(market_id: str, cfg: dict) -> Feed:
         return F.comex_bars(codes[product], "60m", client)
 
     def ycon(symbol):
-        return [F.IBar(symbol, b.ts, b.open, b.high, b.low, b.close, b.volume) for b in ysig(symbol)]
+        ticker = F.comex_contract_ticker(symbol, codes)
+        return F.comex_bars(ticker, "60m", client)
 
-    return Feed(ysig, ycon)
+    months = cfg[market_id].get("delivery_months", {})
+    for product, symbol in months.items():
+        if product not in codes or product_of(symbol) != product:
+            raise ValueError(f"invalid COMEX delivery month for {product}")
+        F.comex_contract_ticker(symbol, codes)
+    return Feed(ysig, ycon, delivery_months=months)
 
 
 def product_of(symbol: str) -> str:
@@ -126,7 +138,7 @@ class FuturesDesk:
 
     def traded(self, product: str) -> Optional[str]:
         if self.mid != "futures_cn":
-            return product
+            return product if self.feed.delivery_months is None else self.feed.delivery_months.get(product)
         st = self.store.get(f"roll:{self.mid}:{product}")
         return f"{product}{st['main']}" if st and st.get("main") else None
 
@@ -155,8 +167,8 @@ class FuturesDesk:
     def refresh(self, now: datetime, rep: CycleReport) -> None:
         for p in self.products:
             bars = [b for b in self.feed.signal_1h(p) if b.ts <= now]
-            if not bars:
-                raise F.SourceError(f"{p}: no closed hourly bars")
+            if not bars or now - bars[-1].ts >= timedelta(hours=1):
+                raise StaleFeed(f"{p}: missing or stale closed signal bar")
             sym = self.series(p)
             bars = [F.IBar(sym, b.ts, b.open, b.high, b.low, b.close, b.volume, b.oi, b.trading_day) for b in bars]
             self.store.upsert_ibars(self.mid, bars, "1h", "feed")
@@ -166,8 +178,12 @@ class FuturesDesk:
             if self.mid == "futures_cn" and self.traded(p) is None:
                 self.update_roll(p, now.astimezone(self.plugin.tz).date(), rep)
         wanted = {self.traded(p) for p in self.products} | {m["symbol"] for _, m in self.metas()}
+        wanted.update(o["symbol"] for o in self.store.get(f"pending:{self.mid}", [])
+                      if o["kind"] == "close")
         for sym in sorted(s for s in wanted if s):
             bars = [b for b in self.feed.contract_1h(sym) if b.ts <= now]
+            if not bars or now - bars[-1].ts >= timedelta(hours=1):
+                raise StaleFeed(f"{sym}: missing or stale closed contract bar")
             bars = [F.IBar(sym, b.ts, b.open, b.high, b.low, b.close, b.volume, b.oi, b.trading_day) for b in bars]
             self.store.upsert_ibars(self.mid, bars, "1h", "feed")
 
@@ -225,6 +241,11 @@ class FuturesDesk:
         pend = self.store.get(f"pending:{self.mid}", [])
         keep = []
         for o in pend:
+            if (o['kind'] == 'open' and self.feed.delivery_months is not None
+                    and o['symbol'] not in self.feed.delivery_months.values()):
+                self._log(datetime.fromisoformat(o['after']), o['team'], o['setup'], o['symbol'],
+                          o['side'], '作废', o['mode'], '缺少已选择的交割月份', rep)
+                continue
             if o['kind'] == 'open' and o['mode'] == 'paper':
                 from ..core.portfolio import active_halt
                 halt = active_halt(self.store.db, self.mid)
@@ -234,6 +255,9 @@ class FuturesDesk:
                     self._log(datetime.fromisoformat(o['after']), o['team'], o['setup'], o['symbol'],
                               o['side'], '风控拒绝', 'paper', reason, rep)
                     continue
+            if self.feed.delivery_months is not None and o["symbol"] in self.products:
+                keep.append(o)  # legacy continuous-symbol exit requires external reconciliation
+                continue
             bars = self._bars(o["symbol"], "1h", 50)
             after = datetime.fromisoformat(o["after"])
             if old_symbol := o.get('roll_from'):
@@ -366,6 +390,8 @@ class FuturesDesk:
     # ---- 3. stops and takes -------------------------------------------------------------------
     def check_stops(self, rep: CycleReport) -> None:
         for key, m in self.metas():
+            if self.feed.delivery_months is not None and m["symbol"] in self.products:
+                continue
             bars = self._bars(m["symbol"], "1h", 100)
             checked = datetime.fromisoformat(m["checked"])
             inst = self.inst(m["symbol"])
@@ -610,6 +636,9 @@ class FuturesDesk:
                 self.store.put(f'pending:{self.mid}', [o for o in pending if o['kind'] == 'close'])
                 self.fill_pending(rep)
                 self.check_stops(rep)
+            if isinstance(exc, StaleFeed):
+                rep.add(str(exc))
+                return str(rep)
             # Keep the runner status failed; recovery of exits is not feed recovery.
             raise
         self.store.put(f'feed_health:{self.mid}', {'ok': True, 'at': now.isoformat()})
