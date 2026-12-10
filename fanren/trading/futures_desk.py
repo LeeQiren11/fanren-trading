@@ -189,17 +189,30 @@ class FuturesDesk:
         pend = self.store.get(f"pending:{self.mid}", [])
         keep = []
         for o in pend:
+            if o['kind'] == 'open' and o['mode'] == 'paper' and not self.paper_allowed:
+                self._log(datetime.fromisoformat(o['after']), o['team'], o['setup'], o['symbol'],
+                          o['side'], '风控拒绝', 'paper', '执行前预检未通过', rep)
+                continue
             bars = self._bars(o["symbol"], "1h", 50)
             after = datetime.fromisoformat(o["after"])
             new = [(i, b) for i, b in enumerate(bars) if b.ts > after]
             if not new:
                 keep.append(o)
                 continue
-            i, b = new[0]
-            prev_close = bars[i - 1].close if i > 0 else b.open
-            mb = Bar(b.open, b.high, b.low, b.close, prev_close, volume=max(b.volume, 1))
-            done = self._execute(o, b, mb, rep)
-            if not done and len(new) < self.max_pending:
+            tried = int(o.get('bars_tried', 0))
+            cursor = datetime.fromisoformat(o.get('cursor', o['after']))
+            done = False
+            for i, b in new:
+                if b.ts <= cursor or tried >= self.max_pending:
+                    continue
+                prev_close = bars[i - 1].close if i > 0 else b.open
+                mb = Bar(b.open, b.high, b.low, b.close, prev_close, volume=b.volume)
+                tried += 1
+                o.update(cursor=b.ts.isoformat(), bars_tried=tried)
+                done = self._execute(o, b, mb, rep)
+                if done:
+                    break
+            if not done and tried < self.max_pending:
                 keep.append(o)
             elif not done:
                 self._log(b.ts, o["team"], o["setup"], o["symbol"], o["side"], "作废", o["mode"],
@@ -250,7 +263,7 @@ class FuturesDesk:
         r = match_bar(self.plugin, order, mb)
         if isinstance(r, Reject):
             self._log(b.ts, o["team"], o["setup"], sym, o["side"], "未成交", mode, r.reason, rep)
-            return True
+            return False
         try:
             acct.apply(r)
         except LedgerError as e:
@@ -468,10 +481,16 @@ class FuturesDesk:
         now = now or datetime.now(timezone.utc)
         rep = CycleReport()
         self.refresh(now, rep)
-        self.fill_pending(rep)
-        self.check_stops(rep)
-        self.rolls(now, rep)
+        # Each phase commits its journal and its consumption cursor together.
+        # Fetching market data stays outside these write transactions.
+        with self.store.tx():
+            self.fill_pending(rep)
+        with self.store.tx():
+            self.check_stops(rep)
+        with self.store.tx():
+            self.rolls(now, rep)
         self.signals(now, rep)
-        self.fill_pending(rep)        # a signal on an older bar may already have its next bar
+        with self.store.tx():
+            self.fill_pending(rep)
         self.mark()
         return str(rep)
