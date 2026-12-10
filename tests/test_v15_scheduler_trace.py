@@ -60,3 +60,27 @@ if __name__=='__main__':
         record(*args,**kwargs); os._exit(73)
     s.record_fill=cut
     runner(s,p.parent).hourly(NOW+timedelta(hours=1,minutes=3))
+
+
+def test_comex_delivery_month_trace(tmp_path):
+    s = Store(tmp_path / "comex.sqlite")
+    original = runner(s, tmp_path)
+    original.cfg["capital"]["comex"] = "30000"
+    original.cfg["comex"]["products"] = {"MGC": "GC=F"}
+    source = original.feeds["futures_cn"]
+    from dataclasses import replace
+    # Continuous series is 10% higher. Execution and fees use the month's raw prices.
+    def signals(_):
+        return [replace(b, symbol="GC=F", open=b.open*D("1.1"), high=b.high*D("1.1"),
+                        low=b.low*D("1.1"), close=b.close*D("1.1")) for b in source.signal_1h("au")]
+    original.feeds["comex"] = Feed(signals, source.contract_1h, delivery_months={"MGC": "MGC2702"})
+    for hour in (0, 1, 2):
+        original.hourly(NOW + timedelta(hours=hour, minutes=3))
+        assert s.get("cycle:comex")["status"] == "ok"
+    decision, = s.db.execute("SELECT id FROM decisions WHERE market='comex' AND setup='donchian@1h' "
+                             "AND action='进场信号' AND symbol='MGC2702'").fetchone()
+    expected = [("buy", 2, D(603), D("1.70")), ("sell", 2, D(590), D("1.70"))]
+    from fanren.core.reconciliation import reconcile_trade
+    assert reconcile_trade(s, decision, NOW.date(), "comex-month-v1", expected)[1] == 1
+    acct = original.desk("comex").account("shadow", "donchian@1h")
+    assert not acct.positions and acct.cash == D("29736.60")
