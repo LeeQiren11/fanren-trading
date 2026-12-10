@@ -63,6 +63,16 @@ CREATE TABLE IF NOT EXISTS decision_fills (
 );
 CREATE INDEX IF NOT EXISTS by_trade_decision ON decision_fills(decision_id);
 CREATE TABLE IF NOT EXISTS trade_reconciliation(id INTEGER PRIMARY KEY, decision_id INTEGER NOT NULL, trading_day TEXT NOT NULL, source TEXT NOT NULL, expected TEXT NOT NULL, actual TEXT NOT NULL, matched INTEGER NOT NULL, UNIQUE(decision_id,trading_day,source,expected,actual));
+CREATE TABLE IF NOT EXISTS gateway_orders (
+  venue TEXT NOT NULL, account TEXT NOT NULL, client TEXT NOT NULL, symbol TEXT NOT NULL,
+  side TEXT NOT NULL, qty INTEGER NOT NULL, status TEXT NOT NULL, broker TEXT, last_report TEXT,
+  filled INTEGER NOT NULL DEFAULT 0, cancelled INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(venue,account,client), UNIQUE(venue,account,broker)
+);
+CREATE TABLE IF NOT EXISTS gateway_fills (
+  venue TEXT NOT NULL, account TEXT NOT NULL, execution_id TEXT NOT NULL, client TEXT NOT NULL,
+  qty INTEGER NOT NULL, price TEXT NOT NULL, fee TEXT NOT NULL, PRIMARY KEY(venue,account,execution_id)
+);
 CREATE TABLE IF NOT EXISTS kv (
   k TEXT PRIMARY KEY, v TEXT NOT NULL, updated TEXT NOT NULL
 );
