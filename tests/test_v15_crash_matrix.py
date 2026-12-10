@@ -25,8 +25,11 @@ BOUNDARIES = {
     'close': [('insert', 'fills', '1'), ('delete', 'kv', f"OLD.k='{KEY}'"),
               ('insert', 'decisions', '1'), ('update', 'kv', f"NEW.k='{QUEUE}'")],
     'stop': [('insert', 'fills', '1'), ('delete', 'kv', f"OLD.k='{KEY}'"),
-             ('insert', 'decisions', '1')],
+             ('insert', 'decisions', "NEW.action='止损触发'"), ('insert', 'decisions', "NEW.action='止损'")],
 }
+
+for writes in BOUNDARIES.values():
+    writes.extend([("insert", "decision_fills", "1"), ("insert", "kv", "NEW.k LIKE 'bar_volume:%'")])
 
 
 def cycle(s, scenario):
@@ -35,7 +38,7 @@ def cycle(s, scenario):
     if scenario != 'open':
         low = '594' if scenario == 'stop' else '599'
         bar = IBar(SYMBOL, now, *(Decimal(n) for n in ('600', '601', low, '600')), 80)
-        d.feed.contract_1h = lambda _: [bar]
+        d.feed.signal_1h = d.feed.contract_1h = lambda _: [bar]
     d.cycle(now)
 
 
@@ -43,6 +46,10 @@ def prepare(path, scenario):
     s = Store(path)
     with closing(s.db):
         seed(s)
+        order, = s.get(QUEUE)
+        order["decision_id"] = s.log_decision(NOW-timedelta(hours=1), "futures_cn", "1h", "fixture",
+                                              SYMBOL, 1, "进场信号", "shadow", "crash-matrix")
+        s.put(QUEUE, [order])
         if scenario != 'open':
             cycle(s, 'open')
             if scenario == 'close':
@@ -84,6 +91,7 @@ def test_crash_matrix(tmp_path, scenario, index):
         with closing(recovered.db):
             fills, meta, _, _ = state(recovered)
             net = sum(r[3] if r[2]=='buy' else -r[3] for r in fills)
+            assert abs(net) == (meta or {}).get("protected_qty", 0), (scenario, index, attempt)
             assert bool(net) == bool(meta), (scenario, index, attempt)
             cycle(recovered, scenario)
             cycle(recovered, scenario)
