@@ -33,3 +33,12 @@ def test_migrate_restore_and_single_engine(tmp_path):
         seed(restored_store)
         assert (restored_store.load_fills("futures_cn", "shadow"), restored_store.get(KEY),
                 restored_store.get("pending:futures_cn")) == expected
+
+
+def test_diagnostics_excludes_account_and_operator_values():
+    from fanren.diagnostics import summary
+    store = Store()
+    store.put("operator_pause:us", {"actor":"private-operator", "token":"private-value"})
+    report = summary(store.db)
+    assert report["integrity_ok"] and report["row_counts"]["fills"] == 0
+    assert "private" not in str(report)
