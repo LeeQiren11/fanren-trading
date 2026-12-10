@@ -253,6 +253,9 @@ class FuturesDesk:
         halt = active_halt(self.store.db, self.mid)
         if halt:
             return f"持续熔断 {halt[0]}: {halt[1]}"
+        if self.store.db.execute("SELECT 1 FROM kv WHERE k LIKE ? AND json_extract(v,'$.matched')=0 LIMIT 1",
+                                 (f"day_statement:{self.mid}:paper:%",)).fetchone():
+            return "日终成交流水与独立对账单不符"
         if not self.paper_allowed:
             return "执行前预检未通过"
         if self.require_portfolio:

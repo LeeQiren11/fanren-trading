@@ -29,7 +29,11 @@ def decision(store, number):
     opinions = records(store.db.execute(
         "SELECT r.fingerprint,r.cutoff,r.deadline,o.role,o.model,o.status,o.answer,o.received,o.prompt_version "
         "FROM council_requests r LEFT JOIN council_opinions o USING(fingerprint) WHERE r.decision_id=?", (number,)))
-    return dict(decision=rows[0], fills=fills, opinions=opinions, reconciliation=reconciliations(store, number))
+    import json
+    days = [json.loads(v) for (v,) in store.db.execute(
+        "SELECT DISTINCT kv.v FROM kv JOIN json_each(kv.v,'$.trace') t "
+        "WHERE kv.k LIKE 'day_statement:%' AND json_extract(t.value,'$.decision_id')=?", (number,))]
+    return dict(decision=rows[0], fills=fills, opinions=opinions, daily_statements=days, reconciliation=reconciliations(store, number))
 
 
 def market_health(store, now=None):

@@ -110,6 +110,17 @@ class Runner:
             return text
         return run
 
+    def statements(self, market, day):
+        import json
+        from .core.reconciliation import reconcile_day
+        folder = self.data_dir / "statements" / market / day.isoformat()
+        if not folder.is_dir() or not (files := sorted(folder.glob("*.json"))):
+            raise ValueError("缺少独立日终对账单")
+        results = [reconcile_day(self.store, market, day, json.loads(path.read_text())) for path in files]
+        if not all(row["matched"] for row in results):
+            raise ValueError("独立日终对账存在差异")
+        return f"已核对 {len(results)} 份独立账户成交流水"
+
     def jobs(self) -> list[Job]:
         cn, cx = self.plugins["futures_cn"], self.plugins["comex"]
         desk_cn = lambda: self.desk("futures_cn")
@@ -138,7 +149,10 @@ class Runner:
         equity_jobs = [Job(m + ".shadow", self.plugins[m], time(17, 5),
                            lambda day, p=self.plugins[m]: run_day(self.store, p, day), catch_up=True)
                        for m in ("cn_a", "hk", "us")]
-        return equity_jobs + [
+        statement_jobs = [Job(m + ".reconciliation", p, time(17, 45),
+                              lambda day, mid=m: self.statements(mid, day), catch_up=True)
+                          for m, p in self.plugins.items()]
+        return equity_jobs + statement_jobs + [
             Job("futures_cn.research", cn, time(16, 30), research("futures_cn"), catch_up=True),
             Job("comex.research", cx, time(17, 30), research("comex"), catch_up=True),
             Job("futures_cn.calendar", cn, time(8, 0), self.refresh_cn_calendar, catch_up=True),

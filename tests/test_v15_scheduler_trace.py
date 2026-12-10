@@ -50,6 +50,20 @@ def test_trace_from_scheduler(tmp_path,crash):
     assert result[1] == 1
     assert reconcile_trade(s,decision,NOW.date(),'fixed-independent-v1',statement)==result
     assert reconcile_trade(s,decision,NOW.date(),'mismatched-fee',[statement[0],('sell',2,D(590),D(21))])[1]==0
+    from datetime import datetime, time
+    import json
+    from fanren.core.scheduler import tick
+    day = NOW.date()
+    folder = tmp_path / "statements" / "futures_cn" / day.isoformat()
+    folder.mkdir(parents=True)
+    (folder / "shadow.json").write_text(json.dumps(dict(market="futures_cn", mode="shadow", tag="donchian@1h",
+        day=day.isoformat(), source="fixed-independent-v1", fills=[[SYMBOL,*row] for row in statement]), default=str))
+    jobs = [j for j in r.jobs() if j.name=="futures_cn.reconciliation"]
+    outcome, = tick(s, jobs, datetime.combine(day, time(17,46), r.plugins["futures_cn"].tz))
+    assert outcome.status == "ran", outcome.detail
+    from fanren.desk.queries import decision as get_trace
+    daily, = get_trace(s, decision)["daily_statements"]
+    assert daily["matched"] and len(daily["trace"]) == 2
     print(f'decision_id={decision} reconciliation_id={result[0]} end_equity={account.equity({})} net_qty=0')
     assert account.equity({})==D(3000000)-2*1000*(603-590)-40
 
