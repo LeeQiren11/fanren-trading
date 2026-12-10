@@ -56,7 +56,7 @@ def run_hours(store, bars_all, hours, cfg, desk=None):
 def test_shadow_only_until_signed_then_paper():
     store = Store()
     cfg = comex_cfg()
-    bars = make_bars("MGC", 400)
+    bars = make_bars("MGC", 800)
     allb = {"MGC": bars}
     run_hours(store, allb, range(200, 330), cfg)
     shadow = store.db.execute("SELECT count(*) FROM fills WHERE mode='shadow'").fetchone()[0]
@@ -72,6 +72,8 @@ def test_shadow_only_until_signed_then_paper():
                      "VALUES(?,?,?,?,?,?,?,?,?)", ((T0 - timedelta(days=8)).isoformat(), "2026Q4", "comex",
                      "donchian@1h", "x", "{}", "test", "[]", "formal"))
     run_hours(store, allb, range(330, 399), cfg)
+    assert not store.load_fills("comex", "paper"), "elapsed days alone cannot qualify a strategy"
+    run_hours(store, allb, range(399, 790), cfg)
     paper_rows = store.db.execute("SELECT side, qty, tag FROM fills WHERE mode='paper'").fetchall()
     assert paper_rows, "signed setup should trade the paper account"
     assert {r[2] for r in paper_rows} == {"desk"}

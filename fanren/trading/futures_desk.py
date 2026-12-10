@@ -239,6 +239,9 @@ class FuturesDesk:
 
     def entry_blocker(self, now):
         from ..core.portfolio import active_halt, assessment_blocker
+        pause = self.store.get("operator_pause:" + self.mid)
+        if pause:
+            return f"人工暂停 {pause['actor']}: {pause['reason']}"
         halt = active_halt(self.store.db, self.mid)
         if halt:
             return f"持续熔断 {halt[0]}: {halt[1]}"
@@ -535,11 +538,28 @@ class FuturesDesk:
 
     # ---- 5. signals ---------------------------------------------------------------------------
     def signed(self, name: str, today: date) -> bool:
-        r = self.store.db.execute("SELECT tier, ts FROM trials WHERE market=? AND name=? ORDER BY id DESC LIMIT 1",
-                                  (self.mid, name)).fetchone()
-        if not r or r[0] != "formal":
+        trial = self.store.db.execute("SELECT id,tier,fingerprint FROM trials WHERE market=? AND name=? "
+                                      "ORDER BY id DESC LIMIT 1", (self.mid, name)).fetchone()
+        if not trial or trial[1] != "formal":
             return False
-        return (today - date.fromisoformat(r[1][:10])).days >= self.shadow_days
+        count, = self.store.db.execute(
+            "SELECT count(*) FROM shadow_sessions WHERE market=? AND trial=? AND fingerprint=? AND day<?",
+            (self.mid, trial[0], trial[2], today.isoformat())).fetchone()
+        return count >= self.shadow_days
+
+    def observe_session(self, name, bar, now):
+        if now - bar.ts >= timedelta(hours=1) or not self.plugin.is_open(bar.ts - timedelta(seconds=1)):
+            return
+        latest = self.store.db.execute("SELECT id,fingerprint,tier,ts FROM trials WHERE market=? AND name=? "
+                                       "ORDER BY id DESC LIMIT 1", (self.mid, name)).fetchone()
+        if not latest or latest[2] != "formal" or datetime.fromisoformat(latest[3]) > bar.ts:
+            return
+        local = bar.ts.astimezone(self.plugin.tz)
+        day = bar.trading_day or local.date()
+        if self.mid == "comex" and local.hour >= 18:
+            day += timedelta(days=1)
+        self.store.db.execute("INSERT OR IGNORE INTO shadow_sessions VALUES(?,?,?,?,?)",
+                              (self.mid, latest[0], latest[1], day.isoformat(), bar.ts.isoformat()))
 
     def signals(self, now: datetime, rep: CycleReport) -> None:
         today = now.astimezone(self.plugin.tz).date()
@@ -561,6 +581,9 @@ class FuturesDesk:
                     if self.store.get(mark) == last_ts:
                         continue
                     sig = fn(bars)
+                    if (not paper and len(bars) > sig.warmup and bars[-1].volume > 0
+                            and self.traded(p) and self._bars(self.traded(p), "1h", 1)):
+                        self.observe_session(full, bars[-1], now)
                     i = len(bars) - 1
                     if i < sig.warmup or (not sig.exits[i] and sig.entries[i] is None):
                         self.store.put(mark, last_ts)

@@ -37,7 +37,8 @@ def market_health(store, now=None):
             day = now.astimezone(load_market(mid).tz).date()
             halt = active_halt(store.db, mid)
             markets[mid] = dict(preflight=store.job_status(mid + ".preflight", day),
-                                day=day.isoformat(), halt=dict(scope=halt[0], reason=halt[1]) if halt else None,
+                                day=day.isoformat(), pause=store.get("operator_pause:" + mid),
+                                halt=dict(scope=halt[0], reason=halt[1]) if halt else None,
                                 cycle=store.get("cycle:" + mid), feed=store.get("feed_health:" + mid),
                                 protection_gaps=store.get("protection_gaps:" + mid))
     return markets

@@ -73,6 +73,10 @@ CREATE TABLE IF NOT EXISTS gateway_fills (
   venue TEXT NOT NULL, account TEXT NOT NULL, execution_id TEXT NOT NULL, client TEXT NOT NULL,
   qty INTEGER NOT NULL, price TEXT NOT NULL, fee TEXT NOT NULL, PRIMARY KEY(venue,account,execution_id)
 );
+CREATE TABLE IF NOT EXISTS shadow_sessions (
+  market TEXT NOT NULL, trial INTEGER NOT NULL, fingerprint TEXT NOT NULL, day TEXT NOT NULL,
+  observed_at TEXT NOT NULL, PRIMARY KEY(market,trial,fingerprint,day)
+);
 CREATE TABLE IF NOT EXISTS kv (
   k TEXT PRIMARY KEY, v TEXT NOT NULL, updated TEXT NOT NULL
 );
