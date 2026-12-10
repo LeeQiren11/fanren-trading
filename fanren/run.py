@@ -67,7 +67,7 @@ class Runner:
         pre = self.store.job_status(f"{m}.preflight", today)
         from .ai.futures_team import make_reviewer
         from .rules.setups_futures import SETUPS
-        reviewer = make_reviewer(self.store, m, family_of=lambda s: SETUPS[s][1] if s in SETUPS else "trend")
+        reviewer = make_reviewer(self.store, m, policy=self.cfg["futures"].get("manager_policy", "optional"), family_of=lambda s: SETUPS[s][1] if s in SETUPS else "trend")
         return FuturesDesk(self.store, m, self.feeds[m], self.cfg, plugin=p, paper_allowed=pre == "ok",
                            reviewer=reviewer, require_portfolio=True)
 

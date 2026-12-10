@@ -112,3 +112,13 @@ def test_invalid_manager_response_cannot_authorize(approve, size):
     review = make_reviewer(store, "futures_cn", ai.AIClient(store, dict(SET), opener=FakeOpener(answer)))
     assert review(PROP)[0] is False
     assert not store.db.execute("SELECT id FROM theses").fetchall()
+
+
+def test_required_manager_missing_or_timed_out_denies():
+    store = Store()
+    absent = make_reviewer(store, "futures_cn", ai.AIClient(store, {}), policy="required")
+    assert absent(PROP)[0] is False
+    client = ai.AIClient(store, dict(SET), opener=FakeOpener(TimeoutError()))
+    assert not make_reviewer(store, "futures_cn", client, policy="required")(PROP)[0]
+    assert make_reviewer(store, "futures_cn", client, policy="rules")(PROP)[2] == 1
+    assert client.calls_today() == 1

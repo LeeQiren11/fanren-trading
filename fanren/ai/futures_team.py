@@ -45,11 +45,17 @@ def _context(store: Store, market: str, series: str, period: str) -> str:
 
 
 def make_reviewer(store: Store, market: str, client: AIClient | None = None,
-                  family_of: Callable[[str], str] | None = None):
+                  family_of: Callable[[str], str] | None = None, policy="optional"):
+    if policy not in ("rules", "optional", "required"):
+        raise ValueError("未知投资经理复核模式")
     client = client or AIClient(store)
 
     def review(p: dict) -> tuple[bool, str, float]:
+        if policy == "rules":
+            return True, "已选择规则模式", 1.0
         if not client.configured:
+            if policy == "required":
+                return False, "必需的投资经理未配置", 0.0
             return True, "AI 未配置，按规则放行", 1.0
         setup, period = p["setup"].split("@")
         product = "".join(ch for ch in p["symbol"] if ch.isalpha())
@@ -63,6 +69,8 @@ def make_reviewer(store: Store, market: str, client: AIClient | None = None,
         try:
             ans = client.chat_json(SYSTEM, user, market, "pm")
         except AIError as e:
+            if policy == "required":
+                return False, f"必需的投资经理无有效回执（{e}）", 0.0
             return True, f"AI 不可用（{e}），按规则半仓", 0.5
         if type(ans.get("approve")) is not bool:
             return False, "AI 决定格式无效，暂停本提案", 0.0

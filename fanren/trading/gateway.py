@@ -170,6 +170,9 @@ class OrderService:
     def cancel(self, client):
         if self.state(client)["status"] in ("cancelled", "filled"):
             return self.state(client)
+        with self.store.tx() as db:
+            db.execute("UPDATE gateway_orders SET status='cancel_pending' WHERE venue=? AND account=? AND client=? "
+                       "AND status NOT IN ('filled','cancelled')", (*self.scope, client))
         try:
             report = self.gateway.cancel(client)
         except (TimeoutError, ConnectionError):

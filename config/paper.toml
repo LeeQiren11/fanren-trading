@@ -5,6 +5,7 @@ futures_cn = "3000000"   # 人民币（一手黄金名义约 60 万，0.3% 风�
 comex = "100000"         # 美元
 
 [futures]
+manager_policy = "optional" # 沿用已有降级规则；required 缺席拒绝，rules 仅规则
 risk_per_trade = "0.003"   # 开仓手数 = 权益 × 0.3% ÷ (止损距离 × 合约乘数)，向下取整
 shadow_days = 7            # 过了八道关卡的招式先影子观察 7 天才进模拟盘
 max_pending_bars = 2       # 挂单在 2 根 K 线内没成交就作废
