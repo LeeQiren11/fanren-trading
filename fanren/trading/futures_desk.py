@@ -236,6 +236,22 @@ class FuturesDesk:
                     continue
             bars = self._bars(o["symbol"], "1h", 50)
             after = datetime.fromisoformat(o["after"])
+            if old_symbol := o.get('roll_from'):
+                old_position = self.account(o['mode'], o['tag']).position(self.inst(old_symbol))
+                if old_position.qty:
+                    keep.append(o)
+                    continue
+                last_exit = self.store.db.execute(
+                    'SELECT ts FROM fills WHERE market=? AND mode=? AND tag=? AND symbol=? ORDER BY id DESC LIMIT 1',
+                    (self.mid, o['mode'], o['tag'], old_symbol)).fetchone()
+                if not last_exit:
+                    self._log(after, o['team'], o['setup'], o['symbol'], o['side'], '作废',
+                              o['mode'], '旧合约无平仓流水', rep)
+                    continue
+                # Queued fills are stamped at bar start. Never infer that the new leg
+                # could execute in the same bar (a protective exit is already bar-end).
+                cleared_at = datetime.fromisoformat(last_exit[0]) + timedelta(hours=1)
+                after = max(after, cleared_at)
             new = [(i, b) for i, b in enumerate(bars) if b.ts > after]
             if not new:
                 keep.append(o)
@@ -451,7 +467,8 @@ class FuturesDesk:
                     self._queue({"mode": m["mode"], "tag": m["tag"], "symbol": main, "kind": "open",
                                  "side": m["side"], "after": new_last[-1].ts.isoformat(), "ref": str(ref),
                                  "stop": str(round_price(ref * ratio, self.inst(main).tick)), "take": None,
-                                 "setup": m["setup"], "team": m["team"], "why": f"换月自 {m['symbol']}"})
+                                 "setup": m["setup"], "team": m["team"], "why": f"换月自 {m['symbol']}",
+                                 "roll_from": m['symbol'], "decision_id": m.get('decision_id')})
                 rep.add(f"{m['symbol']} 换月 → {main}")
 
     def _close_order(self, m: dict, after: datetime) -> dict:
@@ -570,7 +587,32 @@ class FuturesDesk:
     def cycle(self, now: Optional[datetime] = None) -> str:
         now = now or datetime.now(timezone.utc)
         rep = CycleReport()
-        self.refresh(now, rep)
+        try:
+            self.refresh(now, rep)
+        except (F.SourceError, OSError, TimeoutError) as exc:
+            # Do not let a failed signal feed suppress protection on a different,
+            # still reachable contract feed. No opening or roll is allowed here.
+            errors = [type(exc).__name__]
+            symbols = {m['symbol'] for _, m in self.metas()}
+            pending = self.store.get(f'pending:{self.mid}', [])
+            symbols.update(o['symbol'] for o in pending if o['kind'] == 'close')
+            for symbol in sorted(symbols):
+                try:
+                    bars = [b for b in self.feed.contract_1h(symbol) if b.ts <= now]
+                    bars = [F.IBar(symbol, b.ts, b.open, b.high, b.low, b.close,
+                                   b.volume, b.oi, b.trading_day) for b in bars]
+                    self.store.upsert_ibars(self.mid, bars, '1h', 'exit-recovery')
+                except (F.SourceError, OSError, TimeoutError) as failure:
+                    errors.append(f'{symbol}:{type(failure).__name__}')
+            with self.store.tx():
+                self.store.put(f'feed_health:{self.mid}', {'ok': False, 'at': now.isoformat(),
+                                                          'errors': errors})
+                self.store.put(f'pending:{self.mid}', [o for o in pending if o['kind'] == 'close'])
+                self.fill_pending(rep)
+                self.check_stops(rep)
+            # Keep the runner status failed; recovery of exits is not feed recovery.
+            raise
+        self.store.put(f'feed_health:{self.mid}', {'ok': True, 'at': now.isoformat()})
         # Each phase commits its journal and its consumption cursor together.
         # Fetching market data stays outside these write transactions.
         with self.store.tx():
