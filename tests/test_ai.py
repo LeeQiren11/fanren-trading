@@ -103,3 +103,12 @@ def test_settings_page_save_and_origin(tmp_path: Path, monkeypatch):
                                    headers={"Origin": "https://evil.example"}))
     finally:
         srv.shutdown()
+
+
+@pytest.mark.parametrize("approve,size", [("false", 1), (True, 2), (True, True)])
+def test_invalid_manager_response_cannot_authorize(approve, size):
+    store = Store()
+    answer = json.dumps(dict(approve=approve, size=size, bear_case="risk", invalidation="level"))
+    review = make_reviewer(store, "futures_cn", ai.AIClient(store, dict(SET), opener=FakeOpener(answer)))
+    assert review(PROP)[0] is False
+    assert not store.db.execute("SELECT id FROM theses").fetchall()

@@ -64,7 +64,11 @@ def make_reviewer(store: Store, market: str, client: AIClient | None = None,
             ans = client.chat_json(SYSTEM, user, market, "pm")
         except AIError as e:
             return True, f"AI 不可用（{e}），按规则半仓", 0.5
-        approve = bool(ans.get("approve"))
+        if type(ans.get("approve")) is not bool:
+            return False, "AI 决定格式无效，暂停本提案", 0.0
+        approve = ans["approve"]
+        if approve and (type(ans.get("size")) not in (int, float) or ans["size"] not in (0.5, 1)):
+            return False, "AI 仓位比例越界，暂停本提案", 0.0
         size = 0.5 if str(ans.get("size")) in ("0.5", ".5") else 1.0
         bear = str(ans.get("bear_case") or "").strip()
         inval = str(ans.get("invalidation") or "").strip()

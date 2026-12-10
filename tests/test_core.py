@@ -201,3 +201,12 @@ def test_preflight(a, tmp_path: Path):
     assert {r.key for r in stale.failed} == {"data_fresh", "ai", "holidays_covered"}
     weekend = preflight.run(a, date(2026, 12, 12), [])
     assert not weekend.passed
+
+
+def test_empty_required_preflight_cannot_allow():
+    from datetime import date
+    from fanren.core.preflight import CheckResult, PreflightReport
+    report = PreflightReport("futures_cn", date(2026, 12, 10))
+    assert not report.passed
+    report.results.append(CheckResult("optional", True, required=False))
+    assert not report.passed
