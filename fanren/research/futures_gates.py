@@ -18,6 +18,7 @@ from ..store import Store
 from .backtest import Costs
 from .book import Book, BudgetExhausted
 from .gates import PERIODS, GateRules, format_gates, run_gates
+from .stats import bh_qvalues, two_sided_p
 
 COSTS = Costs(alloc=Decimal("0.3"), capital=Decimal(100_000_000))
 MIN_BARS = {"1h": 800, "4h": 400}
@@ -36,6 +37,7 @@ def universe(store: Store, market: str, products: list[str], period: str):
 def run_all(store: Store, market: str, products: list[str], day: date, author: str = "monthly") -> list[str]:
     book = Book(store)
     lines = []
+    tstats: list[tuple[str, float]] = []
     for period in ("1h", "4h"):
         plugin, uni = universe(store, market, products, period)
         if not uni:
@@ -55,6 +57,15 @@ def run_all(store: Store, market: str, products: list[str], day: date, author: s
                 return lines
             passed = sum(1 for g in gates if g.passed is True)
             lines.append(f"{full} {tier} 过 {passed}/8")
+            g6 = next(g for g in gates if g.code == "G6")
+            try:
+                tstats.append((full, float(g6.value.split("t=")[1].split("，")[0])))
+            except (IndexError, ValueError):
+                pass
+    if tstats:
+        q = bh_qvalues([two_sided_p(t) for _, t in tstats])
+        keep = [n for (n, t), qq in zip(tstats, q) if qq < 0.05 and t > 0]
+        lines.append(f"本批 {len(tstats)} 个按 FDR 5% 校正后仍显著：{', '.join(keep) or '无'}（仅参考）")
     return lines
 
 

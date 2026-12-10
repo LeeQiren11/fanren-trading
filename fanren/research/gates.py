@@ -81,7 +81,20 @@ def _run(plugin, universe, fn, params, costs, part: str, rules: GateRules, sigs=
     return out
 
 
+def _perturbed(bars: Sequence, cut: int) -> list:
+    """Same bars, but every bar from ``cut`` on changed (prices x1.37 and x0.71 alternating), so a
+    setup that peeks at the future gives different answers before ``cut``."""
+    from dataclasses import replace as _r
+    out = list(bars[:cut])
+    for k, b in enumerate(bars[cut:]):
+        f = Decimal("1.37") if k % 2 == 0 else Decimal("0.71")
+        out.append(_r(b, open=b.open * f, high=b.high * f, low=b.low * f, close=b.close * f))
+    return out
+
+
 def g1_prefix(fn: Callable[..., Signals], bars: Sequence, params: dict, step: int = 60) -> tuple[bool, str]:
+    """No look-ahead: recomputing on a cut prefix, and on a series whose future is scrambled (idea
+    from tick-stock-panel's evidence audit, see NOTICE), must give the same signals before the cut."""
     full = fn(bars, **params)
     checked = 0
     for cut in range(full.warmup + step, len(bars), step):
@@ -89,8 +102,13 @@ def g1_prefix(fn: Callable[..., Signals], bars: Sequence, params: dict, step: in
         for i in range(cut):
             if part.entries[i] != full.entries[i] or part.exits[i] != full.exits[i]:
                 return False, f"bar {i} differs when cut at {cut}"
+        if checked < 3:
+            pert = fn(_perturbed(bars, cut), **params)
+            for i in range(cut):
+                if pert.entries[i] != full.entries[i] or pert.exits[i] != full.exits[i]:
+                    return False, f"bar {i} changes when bars after {cut} are altered"
         checked += 1
-    return True, f"{checked} cuts"
+    return True, f"{checked} cuts, {min(checked, 3)} future perturbations"
 
 
 def run_gates(plugin: MarketPlugin, universe: Universe, fn: Callable[..., Signals], params: dict | None = None,
@@ -133,8 +151,10 @@ def run_gates(plugin: MarketPlugin, universe: Universe, fn: Callable[..., Signal
             r = _cum(window)
             detail.append(f"{r:+.1%}")
             wins += r > 0
-        out.append(Gate("G5", "滚动前推", f"{wins}/6 ({', '.join(detail)})", f">= {rules.wf_wins}/6 窗口盈利",
-                        wins >= rules.wf_wins))
+        rs = sorted(float(x[:-1]) / 100 for x in detail)
+        robust = 0.6 * (rs[2] + rs[3]) / 2 + 0.4 * rs[0]     # 0.6 x median + 0.4 x worst (tick-stock-panel)
+        out.append(Gate("G5", "滚动前推", f"{wins}/6 ({', '.join(detail)})；稳健分 {robust:+.1%}",
+                        f">= {rules.wf_wins}/6 窗口盈利", wins >= rules.wf_wins))
     else:
         out.append(Gate("G5", "滚动前推", f"{len(pr)} 天", "数据不足", None))
 
