@@ -34,6 +34,7 @@ from ..data import futures as F
 from ..data.roll import RollState, must_leave, next_main
 from ..markets import load_market
 from ..markets.base import Fees, Instrument, d, round_price
+from ..ai import thesis as ledger
 from ..research.book import Book
 from ..rules.setups_futures import SETUPS
 from ..store import Store
@@ -300,6 +301,8 @@ class FuturesDesk:
                 acct.apply(fill)
                 self.store.record_fill(self.mid, fill, m["mode"], m["tag"], ts=b.ts)
                 self.store.db.execute("DELETE FROM kv WHERE k=?", (key,))
+                if m["mode"] == "paper":
+                    ledger.close(self.store, self.mid, product_of(m["symbol"]), f"{why} @ {px}", b.ts)
                 self._log(b.ts, m["team"], m["setup"], m["symbol"], m["side"], why, m["mode"], f"@ {px}", rep)
                 m = None
                 break
@@ -455,9 +458,27 @@ class FuturesDesk:
             if last:
                 prices[p.inst.symbol] = last[-1].close
         eq = acct.equity(prices)
+        self._thesis_marks(acct)
         self.store.put(f"equity_now:{self.mid}", {"equity": str(eq), "margin": str(acct.margin_used(prices)),
                                                   "positions": {s: p.qty for s, p in acct.positions.items()}})
         return eq
+
+    def _thesis_marks(self, acct: Account) -> None:
+        """Feed the thesis ledger: record invalidation-level touches, close theses whose trade is gone
+        (never filled, rolled flat or closed outside check_stops). Recording only, no trading."""
+        held = {product_of(s) for s, p in acct.positions.items() if p.qty != 0}
+        pending = {product_of(o["symbol"]) for o in self.store.get(f"pending:{self.mid}", [])}
+        last_ts, prices = None, {}
+        for t in ledger.open_theses(self.store, self.mid):
+            bars = self._bars(self.series(t["product"]), "1h", 1)
+            if bars:
+                prices[t["product"]], last_ts = bars[-1].close, max(last_ts or bars[-1].ts, bars[-1].ts)
+        if last_ts is not None:
+            ledger.mark(self.store, self.mid, prices, last_ts)
+        now = last_ts or datetime.now(timezone.utc)
+        for t in ledger.open_theses(self.store, self.mid):
+            if t["product"] not in held and t["product"] not in pending and t["opened"] < (now - timedelta(hours=3)).isoformat():
+                ledger.close(self.store, self.mid, t["product"], "未成交或已离场", now)
 
     def record_day(self, day: date) -> str:
         eq = self.mark()

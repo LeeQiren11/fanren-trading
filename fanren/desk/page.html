@@ -126,6 +126,8 @@ function futBlock(m){
   const cyc=f.cycle&&f.cycle.at?`<span class="pill ${f.cycle.status==="ok"?"ok":"failed"}">${f.cycle.status==="ok"?"正常":"出错"}</span> <span class="sub">${esc(String(f.cycle.at).slice(5,16).replace("T"," "))} UTC</span>`:`<span class="pill">还没跑过</span>`;
   const dec=f.decisions.length?`<table><tr><th>时间</th><th>团队</th><th>招式</th><th>合约</th><th>动作</th><th>账户</th><th>原因</th></tr>${f.decisions.map(x=>`<tr><td>${esc(String(x.ts).slice(5,16).replace("T"," "))}</td><td>${esc(x.team)}</td><td>${esc(x.setup)}</td><td>${esc(x.symbol)} <span class="${x.side==1?"up":"down"}">${x.side==1?"多":"空"}</span></td><td>${esc(x.action)}</td><td class="sub">${esc(MODE[x.mode]||x.mode)}</td><td class="sub">${esc(x.reason)}</td></tr>`).join("")}</table>`:`<div class="empty">还没有决策记录</div>`;
   const sb=f.shadow_board.length?`<table><tr><th>招式</th><th>成交</th><th>持仓</th><th>影子收益</th></tr>${f.shadow_board.map(x=>`<tr><td>${esc(x.tag)}</td><td>${esc(x.fills)}</td><td>${esc(x.open)}</td><td class="${cls(x.pnl)}">${pct(x.pnl)}</td></tr>`).join("")}</table>`:`<div class="empty">影子账户还没有成交</div>`;
+  const th=(f.theses||[]).length?`<table><tr><th>合约</th><th>论点</th><th>反证条件</th><th>漂移</th></tr>${f.theses.map(x=>`<tr><td>${esc(x.symbol)} <span class="${x.side==1?"up":"down"}">${x.side==1?"多":"空"}</span></td><td class="sub">${esc(x.claim)}</td><td class="sub">${esc(x.invalidation||"未写")}${x.invalid_price?` @ ${esc(x.invalid_price)}`:""}</td><td class="sub">${esc((x.drift||[]).join("；")||"无")}</td></tr>`).join("")}</table>`:`<div class="empty">还没有 AI 放行的持仓论点</div>`;
+  const ts=f.thesis_score||{};
   return `<div class="row">
     <div class="card"><h3>持仓与保证金</h3>
       <div class="sub">实时权益 <b>${money(f.equity_now,m.currency)}</b>　保证金 <b>${money(f.margin,m.currency)}</b>　挂单 ${esc(f.pending)}　影子持仓 ${esc(f.shadow_positions)}</div>
@@ -133,6 +135,8 @@ function futBlock(m){
       <div class="sub" style="margin-bottom:8px">最近一次整点检查：${cyc}</div>${pos}</div>
     <div class="card"><h3>影子成绩（每个招式自己的账户）</h3>${sb}</div>
   </div>
+  <div class="row"><div class="card"><h3>论点账本（只记录，不改出场）</h3>
+    <div class="sub" style="margin-bottom:8px">已结束 ${esc(ts.closed??0)} 笔：AI 反证位先到再止损 ${esc(ts.saw_it??0)}，反证位到了却赚钱 ${esc(ts.false_alarm??0)}，没预见的止损 ${esc(ts.missed??0)}</div>${th}</div></div>
   <div class="row"><div class="card"><h3>决策日志</h3>${dec}</div></div>`;
 }
 function render(){
