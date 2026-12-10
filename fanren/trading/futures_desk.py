@@ -298,7 +298,8 @@ class FuturesDesk:
                 stop, take = d(m["stop"]), d(m["take"]) if m.get("take") else None
                 hit_stop = b.low <= stop if long_ else b.high >= stop
                 hit_take = take is not None and (b.high >= take if long_ else b.low <= take)
-                if not (hit_stop or hit_take):
+                triggered = m.get('trigger_reason')
+                if not (triggered or hit_stop or hit_take):
                     m["checked"] = b.ts.isoformat()
                     continue
                 acct = self.account(m["mode"], m["tag"])
@@ -306,13 +307,27 @@ class FuturesDesk:
                 if pos.qty == 0:
                     break
                 side = "sell" if pos.qty > 0 else "buy"
-                if hit_stop:
+                if triggered:
+                    px, why = b.open, triggered
+                elif hit_stop:
                     px, why = (min(b.open, stop) if long_ else max(b.open, stop)), "止损"
                 else:
                     px, why = (max(b.open, take) if long_ else min(b.open, take)), "止盈"
-                lim = self.plugin.price_limits(inst, bars[i - 1].close if i > 0 else b.open)
+                previous = bars[i - 1].close if i > 0 else b.open
+                if not triggered:
+                    m.update(trigger_reason=why, triggered_at=b.ts.isoformat())
+                    self._log(b.ts, m['team'], m['setup'], m['symbol'], m['side'], why+'触发', m['mode'], '等待可成交行情', rep)
+                quote = Bar(b.open, b.high, b.low, b.close, previous, volume=b.volume)
+                executable = match_bar(self.plugin, Order(inst, side, abs(pos.qty), reduce_only=True), quote)
+                if isinstance(executable, Reject) or b.volume < abs(pos.qty):
+                    m['checked'] = b.ts.isoformat()
+                    continue
+                lim = self.plugin.price_limits(inst, previous)
                 if lim:
                     px = min(max(px, lim[0]), lim[1])
+                if not b.low <= px <= b.high:
+                    m['checked'] = b.ts.isoformat()
+                    continue
                 fill = Fill(inst, side, abs(pos.qty), px, self.plugin.fees(inst, side, abs(pos.qty), px))
                 acct.apply(fill)
                 self.store.record_fill(self.mid, fill, m["mode"], m["tag"], ts=b.ts, decision_id=m.get('decision_id'))

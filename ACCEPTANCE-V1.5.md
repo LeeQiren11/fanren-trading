@@ -15,7 +15,7 @@
 |T7 冷启动|fanren/trading/futures_desk.py|tests/test_v15_crash_matrix.py|11 个边界 × 50 次退出；开仓、队列平仓和止损均重开同一 SQLite 库，重放两轮后与无中断记录一致|影子账直接预置委托；尚非从策略决策到日终对账；信号消费、换月及旧库损坏保护需另验|
 |T8 熔断|fanren/core/portfolio.py、fanren/trading/futures_desk.py|tests/test_v15_portfolio.py|固定双账户输入，组合损失 1.1%，单市场反例及缺汇率输入均有断言；重启反弹后旧开仓受阻|调度端自动采集五插件一致切点估值、资金划转、授权恢复尚待验证|
 |T9 AI 权限|fanren/ai|—|未验收|四席异步、迟到与超限|
-|T10 可成交性|fanren/core/matcher.py|—|未完整验收|止损触发与成交分离、真实月份、到期窗口|
+|T10 可成交性|fanren/core/matcher.py、fanren/trading/futures_desk.py|tests/test_v15_protective_exit.py|零量、跌停封板和不足整仓的量均不记止损成交；重启并反弹后仍执行已触发退出|部分成交分配、真实月份和其他 T10 边界仍待验收|
 |T11 额度减仓|fanren/core/risk.py|—|未验收|预留、并发及可减数量|
 |T12 研究及市场|fanren/research、fanren/markets|—|未完整验收|各市场正常调度及独立对账、有效影子会话|
 |T13 暂停恢复|—|—|未验收|独立鉴权、回执、告警|
