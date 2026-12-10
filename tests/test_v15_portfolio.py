@@ -60,3 +60,15 @@ def test_required_valuation_expires_and_bad_update_invalidates_prior_allow():
     with pytest.raises(ValueError):
         assess(s, DAY, CUT, ROWS[:1], RiskLimits())
     assert assessment_blocker(s, "us", CUT, 60)
+
+
+def test_high_water_ignores_external_inflow_and_latches_drawdown():
+    from datetime import timedelta
+    s = Store()
+    freeze_open(s, DAY, CUT, ROWS)
+    limits = replace(RiskLimits(), max_drawdown=D("0.03"))
+    assess(s, DAY, CUT, [replace(ROWS[0], equity=D(550000)), ROWS[1]], limits)
+    cut = CUT + timedelta(minutes=5)
+    flags = assess(s, DAY, cut, [replace(ROWS[0], at=cut, equity=D(600000), external_cny=D(100000)),
+                                 replace(ROWS[1], at=cut)], limits)
+    assert len(flags) == 1 and flags[0][1] == "global" and "回撤" in flags[0][2]

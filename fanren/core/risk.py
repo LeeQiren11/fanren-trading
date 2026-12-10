@@ -34,6 +34,8 @@ class RiskLimits:
     futures_name_margin: Decimal = Decimal("0.10")
     trade_risk: Decimal = Decimal("0.004")
 
+    max_drawdown: Decimal | None = None
+
     @classmethod
     def load(cls, path: Path = RISK_CONFIG) -> "RiskLimits":
         raw = tomllib.loads(path.read_text(encoding="utf-8"))["limits"]

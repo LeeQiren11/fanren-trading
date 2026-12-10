@@ -51,6 +51,8 @@ def checked(marks, cut):
 
 def freeze_open(store, day, cut, marks):
     rows = checked(marks, cut)
+    if day != cut.date().isoformat():
+        raise ValueError("opening cut outside risk day")
     if any(m.equity <= 0 or m.external_cny != 0 for m in rows):
         raise ValueError('invalid opening equity/flows')
     with store.tx() as db:
@@ -78,6 +80,22 @@ def _assess(store, day, cut, marks, limits):
             threshold = limits.global_daily_loss if scope=='global' else limits.market_daily_loss
             if loss >= threshold:
                 db.execute('INSERT OR IGNORE INTO risk_halt VALUES(?,?,?,?)',(day,scope,str(loss),cut.isoformat()))
+        start, current = buckets["global"]
+        prior = store.get("portfolio_high_water", {})
+        if prior and cut.isoformat() < prior["cut"]:
+            raise ValueError("out-of-order valuation cut")
+        base = D(prior["base"] if prior.get("day") == day else prior.get("index", "1"))
+        index = base * current / start
+        peak = max(index, D(prior.get("peak", "1")))
+        drawdown = (peak - index) / peak
+        store.put("portfolio_high_water", dict(day=day, cut=cut.isoformat(), base=str(base), index=str(index),
+                                               peak=str(peak), drawdown=str(drawdown)))
+        if limits.max_drawdown is not None and drawdown >= limits.max_drawdown:
+            db.execute("INSERT OR IGNORE INTO risk_halt VALUES(?,?,?,?)",
+                       (day, "global", f"组合回撤 {drawdown}", cut.isoformat()))
+        store.put("portfolio_valuation:" + cut.isoformat(), [
+            dict(account=m.account, market=m.market, currency=m.currency, equity=str(m.equity),
+                 fx=str(m.rate), source=m.source, external_cny=str(m.external_cny)) for m in rows])
         store.put("portfolio_assessment", dict(day=day, cut=cut.isoformat(), valid=True,
                                               markets=sorted({m.market for m in rows})))
         # No implicit release on restart, recovery of prices, or a new local market day.

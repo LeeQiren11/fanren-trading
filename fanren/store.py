@@ -89,6 +89,10 @@ CREATE TABLE IF NOT EXISTS alerts (
  id INTEGER PRIMARY KEY, kind TEXT NOT NULL, reason TEXT NOT NULL, opened TEXT NOT NULL, delivered TEXT, resolved TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS open_alert_kind ON alerts(kind) WHERE resolved IS NULL;
+CREATE TABLE IF NOT EXISTS risk_admissions (
+ client TEXT PRIMARY KEY, market TEXT NOT NULL, tag TEXT NOT NULL, day TEXT NOT NULL, at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS admission_account ON risk_admissions(market,tag,at);
 CREATE TABLE IF NOT EXISTS kv (
   k TEXT PRIMARY KEY, v TEXT NOT NULL, updated TEXT NOT NULL
 );

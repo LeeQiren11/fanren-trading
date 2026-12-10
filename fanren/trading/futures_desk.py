@@ -214,6 +214,14 @@ class FuturesDesk:
             if self.store.get(key) is not None:
                 return
             pend = self.store.get(f'pending:{self.mid}', [])
+            if self.require_portfolio and order["mode"] == "paper" and order["kind"] == "open":
+                from ..core.reservations import reserve
+                reason = self.entry_blocker(datetime.fromisoformat(order["after"])) or reserve(self, order, pend)
+                if reason:
+                    self.store.log_decision(datetime.fromisoformat(order["after"]), self.mid, order["team"],
+                                            order["setup"], order["symbol"], order["side"], "风控拒绝", "paper", reason)
+                    self.store.put(key, dict(client_id=client_id, rejected=reason, decision_id=order.get("decision_id")))
+                    return
             pend.append({**order, 'client_id': client_id})
             self.store.put(key, {'client_id': client_id, 'signal_cut': order['after'],
                                  'decision_id': order.get('decision_id')})
@@ -265,6 +273,8 @@ class FuturesDesk:
                 continue
             if o['kind'] == 'open' and o['mode'] == 'paper':
                 reason = self.entry_blocker(now or datetime.now(timezone.utc))
+                if self.require_portfolio and not reason and "reserve_price" not in o:
+                    reason = "委托缺少额度预留"
                 if reason or gaps:
                     reason = "成交净仓与保护记录不符" if gaps else reason
                     self._log(datetime.fromisoformat(o['after']), o['team'], o['setup'], o['symbol'],
