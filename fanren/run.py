@@ -30,7 +30,7 @@ class Runner:
     def __init__(self, store: Store, data_dir: Path, feeds: dict | None = None):
         self.store, self.data_dir = store, data_dir
         self.cfg = load_paper()
-        self.plugins = {m: load_market(m) for m in FUTURES}
+        self.plugins = {m: load_market(m) for m in (*FUTURES, "cn_a", "hk", "us")}
         self.feeds = feeds or {m: real_feed(m, self.cfg) for m in FUTURES}
         self.apply_calendars()
 
@@ -127,7 +127,11 @@ class Runner:
                 return out
             return fn
 
-        return [
+        from .trading.equity_desk import run_day
+        equity_jobs = [Job(m + ".shadow", self.plugins[m], time(17, 5),
+                           lambda day, p=self.plugins[m]: run_day(self.store, p, day), catch_up=True)
+                       for m in ("cn_a", "hk", "us")]
+        return equity_jobs + [
             Job("futures_cn.research", cn, time(16, 30), research("futures_cn"), catch_up=True),
             Job("comex.research", cx, time(17, 30), research("comex"), catch_up=True),
             Job("futures_cn.calendar", cn, time(8, 0), self.refresh_cn_calendar, catch_up=True),
