@@ -59,3 +59,22 @@ def deflated_sharpe(rets: Sequence[float], n_trials: int, sr_var: float | None =
     skew, kurt = _moments(rets)
     denom = math.sqrt(max(1 - skew * sr + (kurt - 1) / 4 * sr * sr, 1e-12))
     return _N.cdf((sr - sr0) * math.sqrt(T - 1) / denom)
+
+
+def two_sided_p(t: float) -> float:
+    """Normal approximation of the two-sided p-value of a t statistic (large samples)."""
+    return 2 * (1 - _N.cdf(abs(t)))
+
+
+def bh_qvalues(pvals: Sequence[float]) -> list[float]:
+    """Benjamini-Hochberg q-values: control the share of false discoveries when many setups are
+    tested in one batch (idea from tick-stock-panel stats_v2, see NOTICE)."""
+    n = len(pvals)
+    order = sorted(range(n), key=lambda i: pvals[i])
+    q = [0.0] * n
+    prev = 1.0
+    for rank in range(n, 0, -1):
+        i = order[rank - 1]
+        prev = min(prev, pvals[i] * n / rank)
+        q[i] = prev
+    return q
