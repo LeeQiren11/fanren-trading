@@ -247,7 +247,7 @@ class FuturesDesk:
 
     def entry_blocker(self, now):
         from ..core.portfolio import active_halt, assessment_blocker
-        pause = self.store.get("operator_pause:" + self.mid)
+        pause = self.store.get("operator_pause:global") or self.store.get("operator_pause:" + self.mid)
         if pause:
             return f"人工暂停 {pause['actor']}: {pause['reason']}"
         halt = active_halt(self.store.db, self.mid)

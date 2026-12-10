@@ -78,10 +78,12 @@ def _assess(store, day, cut, marks, limits):
             for scope in ('global', 'market:'+m.market):
                 start, now = buckets.get(scope,(D(0),D(0)))
                 buckets[scope] = start+opening[m.account][2], now+m.equity*m.rate-m.external_cny-m.internal_cny
+        breached = set()
         for scope,(start,now) in buckets.items():
             loss = (start-now)/start
             threshold = limits.global_daily_loss if scope=='global' else limits.market_daily_loss
             if loss >= threshold:
+                breached.add(scope)
                 db.execute('INSERT OR IGNORE INTO risk_halt VALUES(?,?,?,?)',(day,scope,str(loss),cut.isoformat()))
         start, current = buckets["global"]
         prior = store.get("portfolio_high_water", {})
@@ -94,13 +96,14 @@ def _assess(store, day, cut, marks, limits):
         store.put("portfolio_high_water", dict(day=day, cut=cut.isoformat(), base=str(base), index=str(index),
                                                peak=str(peak), drawdown=str(drawdown)))
         if limits.max_drawdown is not None and drawdown >= limits.max_drawdown:
+            breached.add("global")
             db.execute("INSERT OR IGNORE INTO risk_halt VALUES(?,?,?,?)",
                        (day, "global", f"组合回撤 {drawdown}", cut.isoformat()))
         store.put("portfolio_valuation:" + cut.isoformat(), [
             dict(account=m.account, market=m.market, currency=m.currency, equity=str(m.equity),
                  fx=str(m.rate), source=m.source, external_cny=str(m.external_cny), internal_cny=str(m.internal_cny)) for m in rows])
         store.put("portfolio_assessment", dict(day=day, cut=cut.isoformat(), valid=True,
-                                              markets=sorted({m.market for m in rows})))
+                                              markets=sorted({m.market for m in rows}), breached=sorted(breached)))
         # No implicit release on restart, recovery of prices, or a new local market day.
         return tuple(db.execute('SELECT day,scope,reason FROM risk_halt ORDER BY day,scope'))
 
