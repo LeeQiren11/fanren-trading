@@ -114,10 +114,11 @@ class FuturesDesk:
     def __init__(self, store: Store, market_id: str, feed: Feed, cfg: Optional[dict] = None,
                  limits: Optional[RiskLimits] = None,
                  reviewer: Optional[Callable[[dict], tuple]] = None, plugin=None,
-                 paper_allowed: bool = True):
+                 paper_allowed: bool = True, require_portfolio: bool = False):
         self.store, self.mid, self.feed = store, market_id, feed
         self.cfg = cfg or load_paper()
         self.plugin = plugin or load_market(market_id)
+        self.require_portfolio = require_portfolio
         self.paper_allowed = paper_allowed     # False when today's preflight failed: watch only
         self.products = list(self.cfg[market_id]["products"])
         self.capital = d(self.cfg["capital"][market_id])
@@ -236,7 +237,19 @@ class FuturesDesk:
                 gaps.append(dict(tag=tag, symbol=symbol, net=qty, protected=covered))
         return gaps
 
-    def fill_pending(self, rep: CycleReport) -> None:
+    def entry_blocker(self, now):
+        from ..core.portfolio import active_halt, assessment_blocker
+        halt = active_halt(self.store.db, self.mid)
+        if halt:
+            return f"持续熔断 {halt[0]}: {halt[1]}"
+        if not self.paper_allowed:
+            return "执行前预检未通过"
+        if self.require_portfolio:
+            return assessment_blocker(self.store, self.mid, now,
+                                      self.cfg["futures"].get("valuation_max_age_seconds"))
+        return None
+
+    def fill_pending(self, rep: CycleReport, now=None) -> None:
         gaps = self.protection_gaps()
         self.store.put(f'protection_gaps:{self.mid}', gaps)
         pend = self.store.get(f"pending:{self.mid}", [])
@@ -248,11 +261,9 @@ class FuturesDesk:
                           o['side'], '作废', o['mode'], '缺少已选择的交割月份', rep)
                 continue
             if o['kind'] == 'open' and o['mode'] == 'paper':
-                from ..core.portfolio import active_halt
-                halt = active_halt(self.store.db, self.mid)
-                if halt or gaps or not self.paper_allowed:
-                    reason = (f'持续熔断 {halt[0]}: {halt[1]}' if halt else
-                              '成交净仓与保护记录不符' if gaps else '执行前预检未通过')
+                reason = self.entry_blocker(now or datetime.now(timezone.utc))
+                if reason or gaps:
+                    reason = "成交净仓与保护记录不符" if gaps else reason
                     self._log(datetime.fromisoformat(o['after']), o['team'], o['setup'], o['symbol'],
                               o['side'], '风控拒绝', 'paper', reason, rep)
                     continue
@@ -348,7 +359,21 @@ class FuturesDesk:
         ref = d(o["ref"])
         stop = d(o["stop"])
         limit = round_price(ref * (1 + CHASE * o["side"]), inst.tick)
-        eq = acct.equity({sym: b.open})
+        prices = {sym: b.open}
+        for other in acct.positions:
+            if other == sym:
+                continue
+            # Use only observations available at the execution cut.
+            mark = self.store.db.execute(
+                "SELECT ts,close FROM ibars WHERE market=? AND symbol=? AND period='1h' AND ts<=? "
+                "ORDER BY ts DESC LIMIT 1", (self.mid, other, start.isoformat())).fetchone()
+            if mark and start - datetime.fromisoformat(mark[0]) < timedelta(hours=1):
+                prices[other] = d(mark[1])
+            elif mode == "paper":
+                self._log(b.ts, o["team"], o["setup"], sym, o["side"], "风控拒绝", mode,
+                          f"{other} 缺少同切点估值", rep)
+                return True
+        eq = acct.equity(prices)
         per = abs(ref - stop) * inst.multiplier
         qty = int(eq * self.risk_per_trade * Decimal(str(o.get("size", 1.0))) / per) if per > 0 else 0
         target = o.setdefault('target_qty', qty)
@@ -359,8 +384,8 @@ class FuturesDesk:
             return True
         order = Order(inst, "buy" if o["side"] == 1 else "sell", qty, limit, tag=o["setup"])
         if mode == "paper":
-            state = check_breakers(self.limits, self._day_state(), {self.mid: acct.equity({sym: b.open})})
-            dec = check_order(self.limits, state, acct, order, b.open, {sym: b.open}, stop=stop)
+            state = check_breakers(self.limits, self._day_state(), {self.mid: eq})
+            dec = check_order(self.limits, state, acct, order, b.open, prices, stop=stop)
             if not dec.ok:
                 self._log(b.ts, o["team"], o["setup"], sym, o["side"], "风控拒绝", mode, "；".join(dec.reasons), rep)
                 return True
@@ -560,8 +585,8 @@ class FuturesDesk:
                     if self.mid == "comex" and self.comex_flat_window(today, p):
                         self._log(bars[i].ts, team, full, sym, e.side, "跳过", mode, "换月窗口不开新仓", rep)
                         continue
-                    if paper and not self.paper_allowed:
-                        self._log(bars[i].ts, team, full, sym, e.side, "跳过", mode, "今日预检未通过，只看不做", rep)
+                    if paper and (blocker := self.entry_blocker(now)):
+                        self._log(bars[i].ts, team, full, sym, e.side, "跳过", mode, blocker, rep)
                         continue
                     if paper:
                         owner = [m for m in metas.values() if m["mode"] == "paper" and product_of(m["symbol"]) == p]
@@ -655,7 +680,7 @@ class FuturesDesk:
                 self.store.put(f'feed_health:{self.mid}', {'ok': False, 'at': now.isoformat(),
                                                           'errors': errors})
                 self.store.put(f'pending:{self.mid}', [o for o in pending if o['kind'] == 'close'])
-                self.fill_pending(rep)
+                self.fill_pending(rep, now)
                 self.check_stops(rep)
             if isinstance(exc, StaleFeed):
                 rep.add(str(exc))
@@ -666,13 +691,13 @@ class FuturesDesk:
         # Each phase commits its journal and its consumption cursor together.
         # Fetching market data stays outside these write transactions.
         with self.store.tx():
-            self.fill_pending(rep)
+            self.fill_pending(rep, now)
         with self.store.tx():
             self.check_stops(rep)
         with self.store.tx():
             self.rolls(now, rep)
         self.signals(now, rep)
         with self.store.tx():
-            self.fill_pending(rep)
+            self.fill_pending(rep, now)
         self.mark()
         return str(rep)

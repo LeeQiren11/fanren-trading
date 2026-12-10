@@ -44,3 +44,19 @@ def test_missing_fx_and_single_market():
     with pytest.raises(ValueError):
         assess(s,DAY,CUT,[ROWS[0],replace(ROWS[1],rate=D(0))],RiskLimits())
     assert assess(s,DAY,CUT,[replace(ROWS[0],equity=D(495000)),ROWS[1]],RiskLimits()) == ((DAY,'market:futures_cn','0.01'),)
+
+
+def test_required_valuation_expires_and_bad_update_invalidates_prior_allow():
+    from datetime import timedelta
+    from fanren.core.portfolio import assessment_blocker
+    s = Store()
+    assert assessment_blocker(s, "us", CUT, 60)
+    freeze_open(s, DAY, CUT, ROWS)
+    assess(s, DAY, CUT, ROWS, RiskLimits())
+    assert assessment_blocker(s, "us", CUT, 60) is None
+    assert assessment_blocker(s, "us", CUT + timedelta(seconds=61), 60)
+    assert assessment_blocker(s, "hk", CUT, 60)
+    assert assessment_blocker(s, "us", CUT, None)
+    with pytest.raises(ValueError):
+        assess(s, DAY, CUT, ROWS[:1], RiskLimits())
+    assert assessment_blocker(s, "us", CUT, 60)

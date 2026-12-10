@@ -67,7 +67,7 @@ class Runner:
         from .rules.setups_futures import SETUPS
         reviewer = make_reviewer(self.store, m, family_of=lambda s: SETUPS[s][1] if s in SETUPS else "trend")
         return FuturesDesk(self.store, m, self.feeds[m], self.cfg, plugin=p, paper_allowed=pre == "ok",
-                           reviewer=reviewer)
+                           reviewer=reviewer, require_portfolio=True)
 
     def hourly(self, now: datetime) -> None:
         hour = now.replace(minute=0, second=0, microsecond=0)

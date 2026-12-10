@@ -60,7 +60,7 @@ def freeze_open(store, day, cut, marks):
         db.executemany('INSERT INTO risk_open VALUES(?,?,?,?,?)', [(day,m.account,m.market,m.currency,str(m.equity*m.rate)) for m in rows])
 
 
-def assess(store, day, cut, marks, limits):
+def _assess(store, day, cut, marks, limits):
     """Return active blockers. Missing inputs cannot produce an allow decision."""
     with store.tx() as db:
         initialize(db)
@@ -78,5 +78,29 @@ def assess(store, day, cut, marks, limits):
             threshold = limits.global_daily_loss if scope=='global' else limits.market_daily_loss
             if loss >= threshold:
                 db.execute('INSERT OR IGNORE INTO risk_halt VALUES(?,?,?,?)',(day,scope,str(loss),cut.isoformat()))
+        store.put("portfolio_assessment", dict(day=day, cut=cut.isoformat(), valid=True,
+                                              markets=sorted({m.market for m in rows})))
         # No implicit release on restart, recovery of prices, or a new local market day.
         return tuple(db.execute('SELECT day,scope,reason FROM risk_halt ORDER BY day,scope'))
+
+
+def assess(store, day, cut, marks, limits):
+    try:
+        if day != cut.date().isoformat():
+            raise ValueError("valuation cut outside risk day")
+        return _assess(store, day, cut, marks, limits)
+    except ValueError:
+        with store.tx():
+            store.put("portfolio_assessment", dict(day=day, cut=cut.isoformat(), valid=False))
+        raise
+
+
+def assessment_blocker(store, market, now, max_age):
+    row = store.get("portfolio_assessment", {})
+    if (not row.get("valid") or market not in row.get("markets", [])
+            or row.get("day") != now.date().isoformat()):
+        return "缺少当日有效组合估值"
+    if type(max_age) is not int or max_age <= 0:
+        return "未配置组合估值有效期"
+    age = (now - datetime.fromisoformat(row["cut"])).total_seconds()
+    return None if 0 <= age <= max_age else "组合估值过期或切点在未来"
