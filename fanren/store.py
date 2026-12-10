@@ -85,6 +85,10 @@ CREATE TABLE IF NOT EXISTS council_opinions (
  fingerprint TEXT NOT NULL, role TEXT NOT NULL, model TEXT NOT NULL, prompt_version TEXT NOT NULL,
  received TEXT NOT NULL, status TEXT NOT NULL, answer TEXT, PRIMARY KEY(fingerprint,role)
 );
+CREATE TABLE IF NOT EXISTS alerts (
+ id INTEGER PRIMARY KEY, kind TEXT NOT NULL, reason TEXT NOT NULL, opened TEXT NOT NULL, delivered TEXT, resolved TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS open_alert_kind ON alerts(kind) WHERE resolved IS NULL;
 CREATE TABLE IF NOT EXISTS kv (
   k TEXT PRIMARY KEY, v TEXT NOT NULL, updated TEXT NOT NULL
 );

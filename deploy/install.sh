@@ -110,6 +110,33 @@ PrivateTmp=true
 WantedBy=multi-user.target
 UNIT
 
+for worker in council alerts; do
+  module=fanren.alerts
+  if [ "$worker" = council ]; then module=fanren.ai.council; fi
+  cat > "/etc/systemd/system/fanren-$worker.service" <<UNIT
+[Unit]
+Description=Fanren $worker
+After=network-online.target
+
+[Service]
+User=$SVC_USER
+WorkingDirectory=$APP
+Environment=FANREN_SECRETS=$DATA/secrets.json
+EnvironmentFile=-/etc/fanren/$worker.env
+ExecStart=$VENV/bin/python -m $module --db $DATA/fanren.db
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=$DATA
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+done
+
 say "每日数据库备份（保留 14 天）"
 cat > /etc/systemd/system/fanren-backup.service <<UNIT
 [Unit]
@@ -134,8 +161,8 @@ UNIT
 
 systemctl daemon-reload
 systemctl enable --now fanren-backup.timer >/dev/null
-systemctl enable fanren-desk.service fanren-runner.service fanren-settings.service >/dev/null
-systemctl restart fanren-desk.service fanren-runner.service fanren-settings.service
+systemctl enable fanren-council.service fanren-alerts.service fanren-desk.service fanren-runner.service fanren-settings.service >/dev/null
+systemctl restart fanren-council.service fanren-alerts.service fanren-desk.service fanren-runner.service fanren-settings.service
 
 say "防火墙：只放行 SSH"
 ufw allow OpenSSH >/dev/null

@@ -149,6 +149,7 @@ class Runner:
         while True:
             now = datetime.now(timezone.utc)
             try:
+                self.store.put("runner_heartbeat", now.isoformat())
                 tick(self.store, jobs, now)
                 self.hourly(now)
             except Exception:
