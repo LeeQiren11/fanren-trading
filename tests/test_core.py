@@ -150,6 +150,19 @@ def test_halts_block_new_risk_but_not_closing(a):
     assert st.global_halted
 
 
+def test_reduce_only_requires_available_opposite_position(a):
+    acct = Account(a, D('100000'))
+    st = DayState(global_halted=True)
+    def allowed(side, qty):
+        return check_order(RiskLimits(), st, acct, Order(S, side, qty, reduce_only=True), D('10'), {}).ok
+    assert not allowed('buy', 100) and not allowed('sell', 100)
+    acct.apply(match_quote(a, Order(S, 'buy', 500), Quote(D('10'), D('10'))))
+    assert not allowed('sell', 100)  # locked until settlement
+    acct.end_of_day(date(2026, 12, 9), {S.symbol: D('10')})
+    assert allowed('sell', 500) and allowed('sell', 100)
+    assert not any(allowed(side, qty) for side, qty in [('sell', 501), ('buy', 100), ('sell', 0), ('sell', -1)])
+
+
 def test_futures_margin_cap():
     f = load_market("futures_cn")
     au = f.instrument("au2702", "au")

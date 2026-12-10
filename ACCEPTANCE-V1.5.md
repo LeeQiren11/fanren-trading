@@ -16,7 +16,7 @@
 |T8 熔断|fanren/core/portfolio.py、fanren/trading/futures_desk.py|tests/test_v15_portfolio.py|固定双账户输入，组合损失 1.1%，单市场反例及缺汇率输入均有断言；重启反弹后旧开仓受阻|调度端自动采集五插件一致切点估值、资金划转、授权恢复尚待验证|
 |T9 AI 权限|fanren/ai|—|未验收|四席异步、迟到与超限|
 |T10 可成交性|fanren/core/matcher.py、fanren/trading/futures_desk.py|tests/test_v15_protective_exit.py|零量、跌停封板和不足整仓的量均不记止损成交；重启并反弹后仍执行已触发退出|部分成交分配、真实月份和其他 T10 边界仍待验收|
-|T11 额度减仓|fanren/core/risk.py|—|未验收|预留、并发及可减数量|
+|T11 额度减仓|fanren/core/risk.py|tests/test_core.py|核心测试 20 项通过：熔断时仅合法减仓豁免；空仓、同向、超净仓、非正数量与 T+1 锁仓均被拒绝|在途预留、并发委托及全调度链仍待验证|
 |T12 研究及市场|fanren/research、fanren/markets|—|未完整验收|各市场正常调度及独立对账、有效影子会话|
 |T13 暂停恢复|—|—|未验收|独立鉴权、回执、告警|
 |T14 离线保护|—|—|未验收|目标账户、官方仿真保护回单|
