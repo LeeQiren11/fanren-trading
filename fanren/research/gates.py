@@ -44,6 +44,12 @@ class GateRules:
     random_runs: int = 100
     random_beat: float = 0.90
     dev_frac: float = 0.7
+    periods: int = 252          # bars per year, for annualising (daily 252; see PERIODS for futures)
+
+
+# bars per year for annualised numbers on intraday futures bars (approximate trading hours)
+PERIODS = {("futures_cn", "1h"): 252 * 6, ("futures_cn", "4h"): 252 * 3,
+           ("comex", "1h"): 252 * 23, ("comex", "4h"): 252 * 6}
 
 
 def _split(n: int, warm: int, frac: float) -> tuple[int, int, int]:
@@ -113,7 +119,7 @@ def run_gates(plugin: MarketPlugin, universe: Universe, fn: Callable[..., Signal
 
     if holdout_allowed:
         ho = _portfolio(_run(plugin, universe, fn, params, costs, "hold", rules, sigs))
-        ret, sr = _cum(ho), sharpe([x for _, x in ho])
+        ret, sr = _cum(ho), sharpe([x for _, x in ho], rules.periods)
         out.append(Gate("G4", "最终保留集", f"收益 {ret:+.2%} 夏普 {sr:.2f}",
                         f"净收益 > 0 且夏普 >= {rules.holdout_sharpe}", ret > 0 and sr >= rules.holdout_sharpe))
     else:
@@ -133,8 +139,8 @@ def run_gates(plugin: MarketPlugin, universe: Universe, fn: Callable[..., Signal
         out.append(Gate("G5", "滚动前推", f"{len(pr)} 天", "数据不足", None))
 
     rets = [x for _, x in pr]
-    t, lo, hi = newey_west_t(rets)
-    out.append(Gate("G6", "统计显著性", f"t={t:.2f}，年化均值 95% 区间 [{lo:+.1%}, {hi:+.1%}]，{len(rets)} 天",
+    t, lo, hi = newey_west_t(rets, periods=rules.periods)
+    out.append(Gate("G6", "统计显著性", f"t={t:.2f}，年化均值 95% 区间 [{lo:+.1%}, {hi:+.1%}]，{len(rets)} 根",
                     f"HAC t > {rules.min_t}", t > rules.min_t))
 
     dsr = deflated_sharpe(rets, n_trials, sr_var)
@@ -148,7 +154,7 @@ def run_gates(plugin: MarketPlugin, universe: Universe, fn: Callable[..., Signal
 def _per_trade(results: list[Result]) -> float:
     """Mean return per closed trade. G8 compares this, not the total: random entries can overlap an
     open position and get skipped, so totals would favour the strategy for the wrong reason."""
-    xs = [float(t.exit_px / t.entry_px - 1) for r in results for t in r.trades if t.exit_px is not None]
+    xs = [t.ret for r in results for t in r.trades if t.exit_px is not None]
     return fmean(xs) if xs else 0.0
 
 
@@ -164,7 +170,7 @@ def _g8(plugin, universe, sigs, costs, rules: GateRules, real: float, seed: int)
             e = sig.entries[i]
             if e is not None:
                 c = d(bars[i].close)
-                rel.append(((c - e.stop) / c, None if e.take is None else (e.take - c) / c))
+                rel.append(((c - e.stop) / c, None if e.take is None else (e.take - c) / c, e.side))
         total += len(rel)
         plans.append((inst, bars, sig, warm, dev_end, rel))
     if total < 20:
@@ -178,9 +184,9 @@ def _g8(plugin, universe, sigs, costs, rules: GateRules, real: float, seed: int)
             # state-based exit (e.g. "close below the average") kills random trades at once and the
             # benchmark becomes too easy to beat
             span = [i for i in range(max(warm, 1), dev_end - 1) if not sig.exits[i]]
-            for k, (sd, td) in zip(rng.sample(span, min(len(rel), len(span))), rel):
+            for k, (sd, td, side) in zip(rng.sample(span, min(len(rel), len(span))), rel):
                 c = d(bars[k].close)
-                entries[k] = Entry(c * (1 - sd), None if td is None else c * (1 + td))
+                entries[k] = Entry(c * (1 - sd), None if td is None else c * (1 + td), side)
             rs = Signals(entries, sig.exits, sig.warmup)
             results.append(run_backtest(plugin, inst, bars, rs, warm, dev_end, costs))
         beaten += real > _per_trade(results)

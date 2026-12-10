@@ -24,6 +24,48 @@ def _jobs(store: Store, prefix: str, day: str) -> list[dict]:
     return [{"job": j.split(".", 1)[1], "status": s, "detail": (dt or "")[:200]} for j, s, dt in rows]
 
 
+def _futures(store: Store, mid: str) -> dict:
+    """Futures-only panels: paper positions and margin, main contracts, last hourly cycle, the
+    decision log, and each setup's shadow record (P&L of its own shadow account)."""
+    import json
+    eq_now = store.get(f"equity_now:{mid}") or {}
+    metas = [json.loads(v) for (v,) in store.db.execute("SELECT v FROM kv WHERE k LIKE ?", (f"pos:{mid}:%",))]
+    rolls = {k.split(":")[-1]: json.loads(v).get("main")
+             for k, v in store.db.execute("SELECT k, v FROM kv WHERE k LIKE ?", (f"roll:{mid}:%",))}
+    cyc = store.get(f"cycle:{mid}") or {}
+    dec = store.db.execute("SELECT ts, team, setup, symbol, side, action, mode, reason FROM decisions "
+                           "WHERE market=? ORDER BY id DESC LIMIT 15", (mid,)).fetchall()
+    from ..trading.futures_desk import Feed, FuturesDesk
+    desk = FuturesDesk(store, mid, Feed(lambda p: [], lambda s: []))
+    board = []
+    for (tag,) in store.db.execute("SELECT DISTINCT tag FROM fills WHERE market=? AND mode='shadow'", (mid,)).fetchall():
+        acct = desk.account("shadow", tag)
+        prices = {}
+        for sym in acct.positions:
+            last = store.load_ibars(mid, sym, "1h", limit=1)
+            if last:
+                prices[sym] = last[-1].close
+        n = store.db.execute("SELECT count(*) FROM fills WHERE market=? AND mode='shadow' AND tag=?", (mid, tag)).fetchone()[0]
+        pnl = float(acct.equity(prices) / desk.capital - 1)
+        board.append({"tag": tag, "fills": n, "pnl": pnl, "open": len(acct.positions)})
+    ratio = None
+    pair = ("au.c", "ag.c", 1000) if mid == "futures_cn" else ("MGC.c", "SIL.c", 1)
+    a = store.load_ibars(mid, pair[0], "1h", limit=1)
+    b = store.load_ibars(mid, pair[1], "1h", limit=1)
+    if a and b and b[-1].close:
+        ratio = round(float(a[-1].close) * pair[2] / float(b[-1].close), 2)
+    return {
+        "equity_now": eq_now.get("equity"), "margin": eq_now.get("margin"),
+        "positions": [m for m in metas if m.get("mode") == "paper"],
+        "shadow_positions": len([m for m in metas if m.get("mode") == "shadow"]),
+        "mains": rolls, "cycle": {k: cyc.get(k) for k in ("at", "status", "detail")},
+        "pending": len(store.get(f"pending:{mid}", [])),
+        "decisions": [dict(zip(("ts", "team", "setup", "symbol", "side", "action", "mode", "reason"), r)) for r in dec],
+        "shadow_board": sorted(board, key=lambda x: -x["pnl"])[:10],
+        "gold_silver": ratio,
+    }
+
+
 def build(store: Store, now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     book = Book(store)
@@ -57,6 +99,7 @@ def build(store: Store, now: datetime | None = None) -> dict:
                 "fills": [dict(zip(("ts", "symbol", "side", "qty", "price", "mode", "tag"), r)) for r in fills],
                 "leaderboard": book.leaderboard(mid)[:8],
                 "budget_left": book.budget_left(mid, local.date()),
+                "futures": _futures(store, mid) if mid in ("futures_cn", "comex") else None,
             })
         desks.append({"name": desk, "markets": markets,
                       "open": any(m["open"] for m in markets)})

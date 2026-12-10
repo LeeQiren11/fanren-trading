@@ -2,7 +2,9 @@
 [limits]
 market_daily_loss = "0.008"   # 单个市场当日亏损达到 0.8% 暂停该市场
 global_daily_loss = "0.01"    # 四个市场合计亏损达到 1% 总熔断
-single_name = "0.10"          # 单个品种名义市值上限
+single_name = "0.10"          # 单个品种名义市值上限（股票）
 sector = "0.30"               # 单个行业上限
 overnight_worst = "0.03"      # T+1 持仓全部跌停时的最坏亏损上限
 margin_used = "0.30"          # 期货保证金占用上限
+futures_name_margin = "0.10"  # 期货：单个品种保证金占用上限
+trade_risk = "0.004"          # 期货：单笔按止损计算的最大亏损（开仓按 0.3% 定手数，这里是硬上限）

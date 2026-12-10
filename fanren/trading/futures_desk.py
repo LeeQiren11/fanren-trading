@@ -1,0 +1,477 @@
+"""Futures desk: one cycle per hour for each futures market (国内期货, COMEX), self-matched paper trading.
+
+The cycle, after every hourly bar close (all prices from closed bars only, so it equals the backtest):
+1. fetch hourly bars: the continuous series each setup reads (``au.c``) and the contract that is
+   traded (``au2702``; COMEX trades the continuous micro contracts ``MGC``/``SIL``); build 4-hour bars;
+2. fill pending orders on the first new bar of the traded contract: open = limit at signal close
+   +/- 2%, size = 0.3% of equity at risk to the stop, rounded down (0 contracts = skipped);
+   close = at the open;
+3. stops / takes on every new hourly bar for every open position;
+4. contract rolls (China): when the main contract moved, close the old contract and reopen the same
+   side in the new main with the same relative stop; COMEX: flat before the active-month switch;
+5. signals of every setup on 1-hour and 4-hour bars: a setup whose latest gate run is "formal" and
+   that has been watched in shadow for 7 days trades the paper account (after the risk desk and the
+   AI review); every other setup trades only its own shadow account, so its live record builds up.
+
+One product has one owner in the paper account: the first team in holds it until it exits.
+Every decision (filled, skipped, rejected, and why) goes to the decision log the desk shows.
+"""
+from __future__ import annotations
+
+import math
+import re
+import tomllib
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
+from typing import Callable, Optional
+
+from ..core.ledger import Account, LedgerError
+from ..core.matcher import Bar, Fill, Order, Reject, match_bar
+from ..core.risk import DayState, RiskLimits, check_breakers, check_order
+from ..data import futures as F
+from ..data.roll import RollState, must_leave, next_main
+from ..markets import load_market
+from ..markets.base import Fees, Instrument, d, round_price
+from ..research.book import Book
+from ..rules.setups_futures import SETUPS
+from ..store import Store
+
+PAPER = Path(__file__).resolve().parents[2] / "config" / "paper.toml"
+CHASE = Decimal("0.02")
+PERIODS = ("1h", "4h")
+DESK_TAG = "desk"
+
+
+def load_paper(path: Path = PAPER) -> dict:
+    return tomllib.loads(path.read_text(encoding="utf-8"))
+
+
+@dataclass
+class Feed:
+    """Where bars come from. The real feed calls Sina/Yahoo; tests pass fakes."""
+    signal_1h: Callable[[str], list]            # product -> hourly bars of the continuous series
+    contract_1h: Callable[[str], list]          # traded symbol -> hourly bars
+    open_interest: Callable[[str, date], dict] = lambda product, day: {}
+
+
+def real_feed(market_id: str, cfg: dict) -> Feed:
+    client = F.PoliteClient()
+    codes = cfg[market_id]["products"]
+    if market_id == "futures_cn":
+        plugin = load_market(market_id)
+
+        def sig(product):
+            return F.with_trading_day(F.cn_bars(codes[product] + "0", "60m", client), plugin.is_trading_day)
+
+        def con(symbol):
+            return F.with_trading_day(F.cn_bars(symbol.upper(), "60m", client), plugin.is_trading_day)
+
+        return Feed(sig, con, lambda product, day: F.open_interest(codes[product], day, client))
+
+    def ysig(product):
+        return F.comex_bars(codes[product], "60m", client)
+
+    def ycon(symbol):
+        return [F.IBar(symbol, b.ts, b.open, b.high, b.low, b.close, b.volume) for b in ysig(symbol)]
+
+    return Feed(ysig, ycon)
+
+
+def product_of(symbol: str) -> str:
+    return re.match(r"[A-Za-z]+", symbol).group(0)
+
+
+@dataclass
+class CycleReport:
+    lines: list[str] = field(default_factory=list)
+
+    def add(self, s: str) -> None:
+        self.lines.append(s)
+
+    def __str__(self) -> str:
+        return "；".join(self.lines[:30]) or "无事发生"
+
+
+class FuturesDesk:
+    def __init__(self, store: Store, market_id: str, feed: Feed, cfg: Optional[dict] = None,
+                 limits: Optional[RiskLimits] = None,
+                 reviewer: Optional[Callable[[dict], tuple]] = None, plugin=None,
+                 paper_allowed: bool = True):
+        self.store, self.mid, self.feed = store, market_id, feed
+        self.cfg = cfg or load_paper()
+        self.plugin = plugin or load_market(market_id)
+        self.paper_allowed = paper_allowed     # False when today's preflight failed: watch only
+        self.products = list(self.cfg[market_id]["products"])
+        self.capital = d(self.cfg["capital"][market_id])
+        fut = self.cfg["futures"]
+        self.risk_per_trade = d(fut["risk_per_trade"])
+        self.shadow_days = int(fut["shadow_days"])
+        self.max_pending = int(fut["max_pending_bars"])
+        self.limits = limits or RiskLimits.load()
+        Book(store)                    # makes sure the trials table exists
+        # until the AI team is connected every paper proposal passes with this note
+        self.reviewer = reviewer or (lambda proposal: (True, "AI 复核未接入，按规则放行", 1.0))
+
+    # ---- symbols and accounts ---------------------------------------------------------------
+    def inst(self, symbol: str) -> Instrument:
+        return self.plugin.instrument(symbol, product_of(symbol))
+
+    def series(self, product: str) -> str:
+        return f"{product}.c"
+
+    def traded(self, product: str) -> Optional[str]:
+        if self.mid != "futures_cn":
+            return product
+        st = self.store.get(f"roll:{self.mid}:{product}")
+        return f"{product}{st['main']}" if st and st.get("main") else None
+
+    def account(self, mode: str, tag: str) -> Account:
+        acct = Account(self.plugin, self.capital)
+        for _ts, sym, side, qty, px, fees, _tag in self.store.load_fills(self.mid, mode, tag):
+            acct.apply(Fill(self.inst(sym), side, qty, Decimal(px), Fees(commission=Decimal(fees))))
+        return acct
+
+    def _meta_key(self, mode: str, tag: str, symbol: str) -> str:
+        return f"pos:{self.mid}:{mode}:{tag}:{symbol}"
+
+    def metas(self) -> list[tuple[str, dict]]:
+        rows = self.store.db.execute("SELECT k, v FROM kv WHERE k LIKE ?", (f"pos:{self.mid}:%",)).fetchall()
+        import json
+        return [(k, json.loads(v)) for k, v in rows]
+
+    def _bars(self, symbol: str, period: str = "1h", n: int = 600) -> list:
+        return self.store.load_ibars(self.mid, symbol, period, limit=n)
+
+    def _log(self, ts, team, setup, symbol, side, action, mode, reason, rep: CycleReport):
+        self.store.log_decision(ts, self.mid, team, setup, symbol, side, action, mode, reason)
+        rep.add(f"{setup} {symbol} {'多' if side == 1 else '空'} {action}" + (f"（{reason}）" if reason else ""))
+
+    # ---- 1. data ------------------------------------------------------------------------------
+    def refresh(self, now: datetime, rep: CycleReport) -> None:
+        for p in self.products:
+            bars = [b for b in self.feed.signal_1h(p) if b.ts <= now]
+            if not bars:
+                raise F.SourceError(f"{p}: no closed hourly bars")
+            sym = self.series(p)
+            bars = [F.IBar(sym, b.ts, b.open, b.high, b.low, b.close, b.volume, b.oi, b.trading_day) for b in bars]
+            self.store.upsert_ibars(self.mid, bars, "1h", "feed")
+            hourly = self._bars(sym, "1h", 800)
+            four = F.cn_4h(hourly) if self.mid == "futures_cn" else F.comex_4h(hourly)
+            self.store.upsert_ibars(self.mid, F.closed_only(four, now), "4h", "built")
+            if self.mid == "futures_cn" and self.traded(p) is None:
+                self.update_roll(p, now.astimezone(self.plugin.tz).date(), rep)
+        wanted = {self.traded(p) for p in self.products} | {m["symbol"] for _, m in self.metas()}
+        for sym in sorted(s for s in wanted if s):
+            bars = [b for b in self.feed.contract_1h(sym) if b.ts <= now]
+            bars = [F.IBar(sym, b.ts, b.open, b.high, b.low, b.close, b.volume, b.oi, b.trading_day) for b in bars]
+            self.store.upsert_ibars(self.mid, bars, "1h", "feed")
+
+    def update_roll(self, product: str, today: date, rep: CycleReport) -> None:
+        key = f"roll:{self.mid}:{product}"
+        old = self.store.get(key) or {}
+        state = RollState(old.get("main"), old.get("challenger"), old.get("streak", 0))
+        oi = self.feed.open_interest(product, today)
+        new = next_main(state, oi, today)
+        self.store.put(key, {"main": new.main, "challenger": new.challenger, "streak": new.streak,
+                             "oi": oi, "day": today.isoformat()})
+        if new.main != state.main:
+            rep.add(f"{product} 主力合约 {state.main or '无'} → {new.main}")
+
+    # ---- 2. pending orders --------------------------------------------------------------------
+    def _queue(self, order: dict) -> None:
+        pend = self.store.get(f"pending:{self.mid}", [])
+        pend.append(order)
+        self.store.put(f"pending:{self.mid}", pend)
+
+    def fill_pending(self, rep: CycleReport) -> None:
+        pend = self.store.get(f"pending:{self.mid}", [])
+        keep = []
+        for o in pend:
+            bars = self._bars(o["symbol"], "1h", 50)
+            after = datetime.fromisoformat(o["after"])
+            new = [(i, b) for i, b in enumerate(bars) if b.ts > after]
+            if not new:
+                keep.append(o)
+                continue
+            i, b = new[0]
+            prev_close = bars[i - 1].close if i > 0 else b.open
+            mb = Bar(b.open, b.high, b.low, b.close, prev_close, volume=max(b.volume, 1))
+            done = self._execute(o, b, mb, rep)
+            if not done and len(new) < self.max_pending:
+                keep.append(o)
+            elif not done:
+                self._log(b.ts, o["team"], o["setup"], o["symbol"], o["side"], "作废", o["mode"],
+                          f"{self.max_pending} 根内未成交", rep)
+        self.store.put(f"pending:{self.mid}", keep)
+
+    def _execute(self, o: dict, b, mb: Bar, rep: CycleReport) -> bool:
+        mode, tag, sym = o["mode"], o["tag"], o["symbol"]
+        inst = self.inst(sym)
+        acct = self.account(mode, tag)
+        pos = acct.position(inst)
+        key = self._meta_key(mode, tag, sym)
+        start = b.ts - timedelta(hours=1)
+        if o["kind"] == "close":
+            if pos.qty == 0:
+                self.store.db.execute("DELETE FROM kv WHERE k=?", (key,))
+                return True
+            side = "sell" if pos.qty > 0 else "buy"
+            r = match_bar(self.plugin, Order(inst, side, abs(pos.qty), reduce_only=True), mb)
+            if isinstance(r, Reject):
+                return False
+            acct.apply(r)
+            self.store.record_fill(self.mid, r, mode, tag, ts=start)
+            self.store.db.execute("DELETE FROM kv WHERE k=?", (key,))
+            self._log(b.ts, o["team"], o["setup"], sym, o["side"], "平仓", mode, o.get("why", ""), rep)
+            return True
+        # open
+        if pos.qty != 0:
+            self._log(b.ts, o["team"], o["setup"], sym, o["side"], "跳过", mode, "已有持仓", rep)
+            return True
+        ref = d(o["ref"])
+        stop = d(o["stop"])
+        limit = round_price(ref * (1 + CHASE * o["side"]), inst.tick)
+        eq = acct.equity({sym: b.open})
+        per = abs(ref - stop) * inst.multiplier
+        qty = int(eq * self.risk_per_trade * Decimal(str(o.get("size", 1.0))) / per) if per > 0 else 0
+        if qty < 1:
+            self._log(b.ts, o["team"], o["setup"], sym, o["side"], "跳过", mode,
+                      f"一手的止损亏损 {per:.0f} 超过权益的 {self.risk_per_trade:.1%}", rep)
+            return True
+        order = Order(inst, "buy" if o["side"] == 1 else "sell", qty, limit, tag=o["setup"])
+        if mode == "paper":
+            state = check_breakers(self.limits, self._day_state(), {self.mid: acct.equity({sym: b.open})})
+            dec = check_order(self.limits, state, acct, order, b.open, {sym: b.open}, stop=stop)
+            if not dec.ok:
+                self._log(b.ts, o["team"], o["setup"], sym, o["side"], "风控拒绝", mode, "；".join(dec.reasons), rep)
+                return True
+        r = match_bar(self.plugin, order, mb)
+        if isinstance(r, Reject):
+            self._log(b.ts, o["team"], o["setup"], sym, o["side"], "未成交", mode, r.reason, rep)
+            return True
+        try:
+            acct.apply(r)
+        except LedgerError as e:
+            self._log(b.ts, o["team"], o["setup"], sym, o["side"], "账本拒绝", mode, str(e), rep)
+            return True
+        self.store.record_fill(self.mid, r, mode, tag, ts=start)
+        self.store.put(key, {"symbol": sym, "mode": mode, "tag": tag, "side": o["side"], "stop": str(stop),
+                             "take": o.get("take"), "setup": o["setup"], "team": o["team"],
+                             "opened": b.ts.isoformat(), "checked": o["after"], "entry": str(r.price)})
+        self._log(b.ts, o["team"], o["setup"], sym, o["side"], f"开仓 {qty} 手 @ {r.price}", mode, o.get("why", ""), rep)
+        return True
+
+    def _day_state(self) -> DayState:
+        r = self.store.db.execute("SELECT equity FROM equity WHERE market=? ORDER BY day DESC LIMIT 1",
+                                  (self.mid,)).fetchone()
+        return DayState(start_equity={self.mid: Decimal(r[0]) if r else self.capital})
+
+    # ---- 3. stops and takes -------------------------------------------------------------------
+    def check_stops(self, rep: CycleReport) -> None:
+        for key, m in self.metas():
+            bars = self._bars(m["symbol"], "1h", 100)
+            checked = datetime.fromisoformat(m["checked"])
+            inst = self.inst(m["symbol"])
+            for i, b in enumerate(bars):
+                if b.ts <= checked:
+                    continue
+                long_ = m["side"] == 1
+                stop, take = d(m["stop"]), d(m["take"]) if m.get("take") else None
+                hit_stop = b.low <= stop if long_ else b.high >= stop
+                hit_take = take is not None and (b.high >= take if long_ else b.low <= take)
+                if not (hit_stop or hit_take):
+                    m["checked"] = b.ts.isoformat()
+                    continue
+                acct = self.account(m["mode"], m["tag"])
+                pos = acct.position(inst)
+                if pos.qty == 0:
+                    break
+                side = "sell" if pos.qty > 0 else "buy"
+                if hit_stop:
+                    px, why = (min(b.open, stop) if long_ else max(b.open, stop)), "止损"
+                else:
+                    px, why = (max(b.open, take) if long_ else min(b.open, take)), "止盈"
+                lim = self.plugin.price_limits(inst, bars[i - 1].close if i > 0 else b.open)
+                if lim:
+                    px = min(max(px, lim[0]), lim[1])
+                fill = Fill(inst, side, abs(pos.qty), px, self.plugin.fees(inst, side, abs(pos.qty), px))
+                acct.apply(fill)
+                self.store.record_fill(self.mid, fill, m["mode"], m["tag"], ts=b.ts)
+                self.store.db.execute("DELETE FROM kv WHERE k=?", (key,))
+                self._log(b.ts, m["team"], m["setup"], m["symbol"], m["side"], why, m["mode"], f"@ {px}", rep)
+                m = None
+                break
+            if m is not None:
+                self.store.put(key, m)
+
+    # ---- 4. rolls -----------------------------------------------------------------------------
+    def comex_flat_window(self, day: date, product: str) -> bool:
+        rc = self.cfg[self.mid].get("roll", {})
+        months = rc.get(product)
+        if not months:
+            return False
+        before, after = int(rc.get("flat_days_before", 3)), int(rc.get("resume_days_after", 2))
+        for y in (day.year, day.year + 1):
+            for m in months:
+                first = date(y, m, 1)
+                last_prev = first - timedelta(days=1)
+                while not self.plugin.is_trading_day(last_prev):
+                    last_prev -= timedelta(days=1)
+                lo, hi = last_prev, last_prev
+                for _ in range(before):
+                    lo = self.plugin.prev_trading_day(lo)
+                for _ in range(after):
+                    hi += timedelta(days=1)
+                    while not self.plugin.is_trading_day(hi):
+                        hi += timedelta(days=1)
+                if lo <= day <= hi:
+                    return True
+        return False
+
+    def rolls(self, now: datetime, rep: CycleReport) -> None:
+        today = now.astimezone(self.plugin.tz).date()
+        for key, m in self.metas():
+            p = product_of(m["symbol"])
+            last = self._bars(m["symbol"], "1h", 1)
+            if not last:
+                continue
+            ts = last[-1].ts
+            if self.mid == "comex":
+                if self.comex_flat_window(today, p) and not self._pending_close(m):
+                    self._queue({**self._close_order(m, ts), "why": "活跃月份切换前平仓"})
+                continue
+            main = self.traded(p)
+            yymm = m["symbol"][len(p):]
+            if main and main != m["symbol"] and not self._pending_close(m):
+                why = "临近交割月" if must_leave(yymm, today) else f"主力换到 {main}"
+                self._queue({**self._close_order(m, ts), "why": why})
+                new_last = self._bars(main, "1h", 1)
+                if new_last:
+                    ratio = d(m["stop"]) / d(m["entry"])
+                    ref = new_last[-1].close
+                    self._queue({"mode": m["mode"], "tag": m["tag"], "symbol": main, "kind": "open",
+                                 "side": m["side"], "after": new_last[-1].ts.isoformat(), "ref": str(ref),
+                                 "stop": str(round_price(ref * ratio, self.inst(main).tick)), "take": None,
+                                 "setup": m["setup"], "team": m["team"], "why": f"换月自 {m['symbol']}"})
+                rep.add(f"{m['symbol']} 换月 → {main}")
+
+    def _close_order(self, m: dict, after: datetime) -> dict:
+        return {"mode": m["mode"], "tag": m["tag"], "symbol": m["symbol"], "kind": "close", "side": m["side"],
+                "after": after.isoformat(), "setup": m["setup"], "team": m["team"]}
+
+    def _pending_close(self, m: dict) -> bool:
+        return any(o["kind"] == "close" and o["symbol"] == m["symbol"] and o["tag"] == m["tag"] and o["mode"] == m["mode"]
+                   for o in self.store.get(f"pending:{self.mid}", []))
+
+    # ---- 5. signals ---------------------------------------------------------------------------
+    def signed(self, name: str, today: date) -> bool:
+        r = self.store.db.execute("SELECT tier, ts FROM trials WHERE market=? AND name=? ORDER BY id DESC LIMIT 1",
+                                  (self.mid, name)).fetchone()
+        if not r or r[0] != "formal":
+            return False
+        return (today - date.fromisoformat(r[1][:10])).days >= self.shadow_days
+
+    def signals(self, now: datetime, rep: CycleReport) -> None:
+        today = now.astimezone(self.plugin.tz).date()
+        pend = self.store.get(f"pending:{self.mid}", [])
+        metas = dict(self.metas())
+        for period in PERIODS:
+            team = f"{period.upper()} 团队"
+            for name, (fn, family, periods) in SETUPS.items():
+                if period not in periods:
+                    continue
+                full = f"{name}@{period}"
+                paper = self.signed(full, today)
+                for p in self.products:
+                    bars = self._bars(self.series(p), period, 600)
+                    if len(bars) < 30:
+                        continue
+                    mark = f"sig:{self.mid}:{full}:{p}"
+                    last_ts = bars[-1].ts.isoformat()
+                    if self.store.get(mark) == last_ts:
+                        continue
+                    self.store.put(mark, last_ts)
+                    sig = fn(bars)
+                    i = len(bars) - 1
+                    if i < sig.warmup:
+                        continue
+                    sym = self.traded(p)
+                    if sym is None:
+                        continue
+                    tag = DESK_TAG if paper else full
+                    mode = "paper" if paper else "shadow"
+                    held = [(k, m) for k, m in metas.items()
+                            if m["mode"] == mode and m["tag"] == tag and product_of(m["symbol"]) == p]
+                    if sig.exits[i]:
+                        for _k, m in held:
+                            if m["setup"] == full and not self._pending_close(m):
+                                self._queue({**self._close_order(m, bars[i].ts), "why": "招式出场信号"})
+                                self._log(bars[i].ts, team, full, m["symbol"], m["side"], "出场信号", mode, "", rep)
+                    e = sig.entries[i]
+                    if e is None:
+                        continue
+                    if held or any(o["symbol"] == sym and o["tag"] == tag and o["mode"] == mode for o in pend):
+                        continue
+                    if self.mid == "comex" and self.comex_flat_window(today, p):
+                        self._log(bars[i].ts, team, full, sym, e.side, "跳过", mode, "换月窗口不开新仓", rep)
+                        continue
+                    if paper and not self.paper_allowed:
+                        self._log(bars[i].ts, team, full, sym, e.side, "跳过", mode, "今日预检未通过，只看不做", rep)
+                        continue
+                    if paper:
+                        owner = [m for m in metas.values() if m["mode"] == "paper" and product_of(m["symbol"]) == p]
+                        if owner:
+                            self._log(bars[i].ts, team, full, sym, e.side, "跳过", mode,
+                                      f"该品种已归 {owner[0]['team']}", rep)
+                            continue
+                        ok, note, *rest = self.reviewer({"market": self.mid, "setup": full, "team": team, "symbol": sym,
+                                                  "side": e.side, "close": str(bars[i].close), "stop": str(e.stop)})
+                        size = float(rest[0]) if rest else 1.0
+                        if not ok:
+                            self._log(bars[i].ts, team, full, sym, e.side, "AI 否决", mode, note, rep)
+                            continue
+                    else:
+                        note, size = "影子观察", 1.0
+                    con = [b for b in self._bars(sym, "1h", 50) if b.ts <= bars[i].ts]
+                    ref = con[-1].close if con else bars[i].close
+                    ratio = e.stop / bars[i].close
+                    order = {"mode": mode, "tag": tag, "symbol": sym, "kind": "open", "side": e.side,
+                             "after": bars[i].ts.isoformat(), "ref": str(ref),
+                             "stop": str(round_price(ref * ratio, self.inst(sym).tick)),
+                             "take": None if e.take is None else str(round_price(ref * e.take / bars[i].close, self.inst(sym).tick)),
+                             "setup": full, "team": team, "why": note, "size": size}
+                    self._queue(order)
+                    pend.append(order)
+                    self._log(bars[i].ts, team, full, sym, e.side, "进场信号", mode, note, rep)
+
+    # ---- 6. equity ----------------------------------------------------------------------------
+    def mark(self) -> Decimal:
+        acct = self.account("paper", DESK_TAG)
+        prices = {}
+        for p in acct.positions.values():
+            last = self._bars(p.inst.symbol, "1h", 1)
+            if last:
+                prices[p.inst.symbol] = last[-1].close
+        eq = acct.equity(prices)
+        self.store.put(f"equity_now:{self.mid}", {"equity": str(eq), "margin": str(acct.margin_used(prices)),
+                                                  "positions": {s: p.qty for s, p in acct.positions.items()}})
+        return eq
+
+    def record_day(self, day: date) -> str:
+        eq = self.mark()
+        self.store.record_equity(self.mid, day, eq)
+        return f"权益 {eq}"
+
+    def cycle(self, now: Optional[datetime] = None) -> str:
+        now = now or datetime.now(timezone.utc)
+        rep = CycleReport()
+        self.refresh(now, rep)
+        self.fill_pending(rep)
+        self.check_stops(rep)
+        self.rolls(now, rep)
+        self.signals(now, rep)
+        self.fill_pending(rep)        # a signal on an older bar may already have its next bar
+        self.mark()
+        return str(rep)

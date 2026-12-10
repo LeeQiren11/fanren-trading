@@ -7,7 +7,7 @@ Checks for a NEW-risk order (reduce-only orders are never blocked by size limits
 3. sector notional cap;
 4. overnight worst case: for instruments that cannot be sold the same day (A-share T+1),
    the loss if every such holding opens at its lower limit tomorrow must stay under a cap;
-5. margin in use cap for futures.
+5. futures: margin in use cap, per-product margin cap, and loss-at-stop cap (a stop is required).
 """
 from __future__ import annotations
 
@@ -31,6 +31,8 @@ class RiskLimits:
     sector: Decimal = Decimal("0.30")
     overnight_worst: Decimal = Decimal("0.03")
     margin_used: Decimal = Decimal("0.30")
+    futures_name_margin: Decimal = Decimal("0.10")
+    trade_risk: Decimal = Decimal("0.004")
 
     @classmethod
     def load(cls, path: Path = RISK_CONFIG) -> "RiskLimits":
@@ -75,7 +77,7 @@ def _reduces(order: Order, acct: Account) -> bool:
 
 
 def check_order(limits: RiskLimits, state: DayState, acct: Account, order: Order,
-                price: Decimal, prices: dict[str, Decimal]) -> Decision:
+                price: Decimal, prices: dict[str, Decimal], stop: Decimal | None = None) -> Decision:
     plugin = acct.plugin
     inst = order.inst
     price = d(price)
@@ -83,24 +85,34 @@ def check_order(limits: RiskLimits, state: DayState, acct: Account, order: Order
         return Decision(True)               # closing risk is always allowed
     reasons: list[str] = []
     if state.global_halted:
-        reasons.append("global breaker: all markets halted today")
+        reasons.append("总熔断：今天所有市场暂停开新仓")
     if plugin.market_id in state.halted:
-        reasons.append(f"{plugin.market_id}: market daily loss cap hit")
+        reasons.append(f"{plugin.market_id} 当日亏损到上限，暂停开新仓")
     if order.side == "sell" and not plugin.can_short(inst):
-        reasons.append("short selling not allowed in this market")
+        reasons.append("这个市场不能做空")
 
     prices = dict(prices)
     prices[inst.symbol] = price
     equity = acct.equity(prices)
     if equity <= 0:
-        return Decision(False, reasons + ["no equity"])
+        return Decision(False, reasons + ["权益为零"])
 
     pos = acct.position(inst)
     signed = order.qty if order.side == "buy" else -order.qty
     new_qty = pos.qty + signed
     name_notional = abs(plugin.notional(inst, new_qty, price))
-    if name_notional / equity > limits.single_name:
-        reasons.append(f"single-name cap {limits.single_name:%}")
+    rate = plugin.margin_rate(inst)
+    if rate is None and name_notional / equity > limits.single_name:
+        reasons.append(f"单个品种超过权益的 {limits.single_name:.0%}")
+    if rate is not None:
+        if name_notional * rate / equity > limits.futures_name_margin:
+            reasons.append(f"单个品种保证金超过权益的 {limits.futures_name_margin:.0%}")
+        if stop is None:
+            reasons.append("期货开仓没有止损")
+        else:
+            risk = abs(plugin.notional(inst, order.qty, price - d(stop)))
+            if risk / equity > limits.trade_risk:
+                reasons.append(f"打到止损会亏 {risk / equity:.2%}，超过 {limits.trade_risk:.1%}")
 
     if inst.sector:
         sector_total = name_notional
@@ -108,7 +120,7 @@ def check_order(limits: RiskLimits, state: DayState, acct: Account, order: Order
             if p.inst.sector == inst.sector and p.inst.symbol != inst.symbol:
                 sector_total += abs(plugin.notional(p.inst, p.qty, d(prices.get(p.inst.symbol, p.avg_price))))
         if sector_total / equity > limits.sector:
-            reasons.append(f"sector cap {limits.sector:%} ({inst.sector})")
+            reasons.append(f"行业 {inst.sector} 超过权益的 {limits.sector:.0%}")
 
     if not plugin.same_day_sell(inst) and order.side == "buy":
         worst = Decimal(0)
@@ -120,12 +132,11 @@ def check_order(limits: RiskLimits, state: DayState, acct: Account, order: Order
             drop = (px - lim[0]) if lim else px * Decimal("0.10")
             worst += plugin.notional(p.inst, p.qty, drop)
         if worst / equity > limits.overnight_worst:
-            reasons.append(f"overnight worst case over {limits.overnight_worst:%} (T+1 positions at limit-down)")
+            reasons.append(f"T+1 持仓全部跌停的最坏亏损超过 {limits.overnight_worst:.0%}")
 
-    rate = plugin.margin_rate(inst)
     if rate is not None:
         extra = abs(plugin.notional(inst, order.qty, price)) * rate
         if (acct.margin_used(prices) + extra) / equity > limits.margin_used:
-            reasons.append(f"margin in use over {limits.margin_used:%}")
+            reasons.append(f"保证金占用超过权益的 {limits.margin_used:.0%}")
 
     return Decision(not reasons, reasons)

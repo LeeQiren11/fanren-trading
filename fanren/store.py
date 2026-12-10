@@ -1,7 +1,7 @@
 """Local storage (SQLite, standard library). One file per server, e.g. /opt/fanren/data/fanren.db.
 
 Prices and money are stored as TEXT so Decimal values round-trip exactly.
-Tables: bars, calendar, fills, equity, job_runs.
+Tables: bars (daily), ibars (intraday, ts = bar end UTC), calendar, fills, equity, job_runs, kv.
 """
 from __future__ import annotations
 
@@ -37,6 +37,20 @@ CREATE TABLE IF NOT EXISTS job_runs (
   job TEXT NOT NULL, run_day TEXT NOT NULL, status TEXT NOT NULL,
   started TEXT, finished TEXT, detail TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (job, run_day)
+);
+CREATE TABLE IF NOT EXISTS ibars (
+  market TEXT NOT NULL, symbol TEXT NOT NULL, period TEXT NOT NULL, ts TEXT NOT NULL,
+  open TEXT NOT NULL, high TEXT NOT NULL, low TEXT NOT NULL, close TEXT NOT NULL,
+  volume INTEGER NOT NULL, oi INTEGER, trading_day TEXT, n INTEGER NOT NULL DEFAULT 1,
+  source TEXT NOT NULL, PRIMARY KEY (market, symbol, period, ts)
+);
+CREATE TABLE IF NOT EXISTS decisions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, market TEXT NOT NULL, team TEXT NOT NULL,
+  setup TEXT NOT NULL, symbol TEXT NOT NULL, side INTEGER NOT NULL, action TEXT NOT NULL,
+  mode TEXT NOT NULL, reason TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS kv (
+  k TEXT PRIMARY KEY, v TEXT NOT NULL, updated TEXT NOT NULL
 );
 """
 
@@ -112,6 +126,59 @@ class Store:
         r = self.db.execute("SELECT MAX(day) FROM bars WHERE market=? AND period=?", (market, period)).fetchone()
         return date.fromisoformat(r[0]) if r and r[0] else None
 
+    # ---- intraday bars (futures) ---------------------------------------------------------
+    def upsert_ibars(self, market: str, bars: Iterable, period: str, source: str) -> int:
+        n = 0
+        with self.tx() as db:
+            for b in bars:
+                db.execute(
+                    "INSERT INTO ibars VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(market,symbol,period,ts) DO UPDATE SET"
+                    " open=excluded.open, high=excluded.high, low=excluded.low, close=excluded.close,"
+                    " volume=excluded.volume, oi=excluded.oi, trading_day=excluded.trading_day, n=excluded.n,"
+                    " source=excluded.source",
+                    (market, b.symbol, period, b.ts.isoformat(), str(b.open), str(b.high), str(b.low), str(b.close),
+                     int(b.volume), b.oi, b.trading_day.isoformat() if b.trading_day else None,
+                     getattr(b, "n", 1), source))
+                n += 1
+        return n
+
+    def load_ibars(self, market: str, symbol: str, period: str, since: Optional[datetime] = None,
+                   limit: Optional[int] = None) -> list:
+        from .data.futures import IBar
+        q = "SELECT symbol,ts,open,high,low,close,volume,oi,trading_day,n FROM ibars WHERE market=? AND symbol=? AND period=?"
+        args: list = [market, symbol, period]
+        if since:
+            q += " AND ts>=?"
+            args.append(since.isoformat())
+        q += " ORDER BY ts DESC" + (f" LIMIT {int(limit)}" if limit else "")
+        rows = self.db.execute(q, args).fetchall()
+        return [IBar(r[0], datetime.fromisoformat(r[1]), Decimal(r[2]), Decimal(r[3]), Decimal(r[4]), Decimal(r[5]),
+                     r[6], r[7], date.fromisoformat(r[8]) if r[8] else None, r[9]) for r in reversed(rows)]
+
+    def load_fills(self, market: str, mode: str, tag: Optional[str] = None) -> list[tuple]:
+        q = "SELECT ts,symbol,side,qty,price,fees,tag FROM fills WHERE market=? AND mode=?"
+        args: list = [market, mode]
+        if tag is not None:
+            q += " AND tag=?"
+            args.append(tag)
+        return self.db.execute(q + " ORDER BY id", args).fetchall()
+
+    def log_decision(self, ts: datetime, market: str, team: str, setup: str, symbol: str, side: int,
+                     action: str, mode: str, reason: str = "") -> None:
+        self.db.execute("INSERT INTO decisions(ts,market,team,setup,symbol,side,action,mode,reason) VALUES(?,?,?,?,?,?,?,?,?)",
+                        (ts.isoformat(), market, team, setup, symbol, side, action, mode, reason[:500]))
+
+    # ---- small state (roll state, last run marks) ------------------------------------------
+    def get(self, k: str, default=None):
+        import json
+        r = self.db.execute("SELECT v FROM kv WHERE k=?", (k,)).fetchone()
+        return json.loads(r[0]) if r else default
+
+    def put(self, k: str, v) -> None:
+        import json
+        self.db.execute("INSERT INTO kv VALUES(?,?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated=excluded.updated",
+                        (k, json.dumps(v, ensure_ascii=False, default=str), _now()))
+
     # ---- calendar -----------------------------------------------------------------------
     def save_calendar(self, market: str, days: dict[date, bool], source: str) -> None:
         with self.tx() as db:
@@ -131,11 +198,11 @@ class Store:
                       if not o and date.fromisoformat(d).weekday() < 5)
 
     # ---- ledger journal -----------------------------------------------------------------
-    def record_fill(self, market: str, fill, mode: str, tag: str = "") -> None:
+    def record_fill(self, market: str, fill, mode: str, tag: str = "", ts: Optional[datetime] = None) -> None:
         if mode not in ("backtest", "shadow", "paper"):
             raise ValueError("mode must be backtest / shadow / paper")
         self.db.execute("INSERT INTO fills(market,ts,symbol,side,qty,price,fees,mode,tag) VALUES(?,?,?,?,?,?,?,?,?)",
-                        (market, _now(), fill.inst.symbol, fill.side, fill.qty, str(fill.price),
+                        (market, ts.isoformat() if ts else _now(), fill.inst.symbol, fill.side, fill.qty, str(fill.price),
                          str(fill.fees.total), mode, tag))
 
     def record_equity(self, market: str, day: date, equity: Decimal) -> None:

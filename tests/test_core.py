@@ -123,7 +123,7 @@ def test_single_name_cap_and_reduce_only(a):
     acct = Account(a, D("100000"))
     st = DayState()
     big = check_order(lim, st, acct, Order(S, "buy", 2000), D("10"), {})
-    assert not big.ok and any("single-name" in r for r in big.reasons)
+    assert not big.ok and any("单个品种超过" in r for r in big.reasons)
     ok = check_order(lim, st, acct, Order(S, "buy", 500), D("10"), {})
     assert ok.ok
 
@@ -133,7 +133,7 @@ def test_overnight_worst_case_blocks_t1_stack(a):
     acct = Account(a, D("100000"))
     # 4,000 yuan per 10% drop per 40,000 position -> 40,000 position worst case 4% > 3%
     d = check_order(lim, DayState(), acct, Order(S, "buy", 4000), D("10"), {})
-    assert not d.ok and any("overnight" in r for r in d.reasons)
+    assert not d.ok and any("跌停的最坏亏损" in r for r in d.reasons)
 
 
 def test_halts_block_new_risk_but_not_closing(a):
@@ -154,10 +154,24 @@ def test_futures_margin_cap():
     f = load_market("futures_cn")
     au = f.instrument("au2702", "au")
     acct = Account(f, D("1000000"))
-    lim = RiskLimits(single_name=D("10"))
-    assert check_order(lim, DayState(), acct, Order(au, "buy", 2), D("600"), {}).ok
-    d = check_order(lim, DayState(), acct, Order(au, "buy", 6), D("600"), {})   # 360k margin > 30%
-    assert not d.ok and any("margin" in r for r in d.reasons)
+    lim = RiskLimits(futures_name_margin=D("1"), trade_risk=D("1"))
+    assert check_order(lim, DayState(), acct, Order(au, "buy", 2), D("600"), {}, stop=D("590")).ok
+    d = check_order(lim, DayState(), acct, Order(au, "buy", 6), D("600"), {}, stop=D("590"))   # 360k margin > 30%
+    assert not d.ok and any("保证金占用" in r for r in d.reasons)
+
+
+def test_futures_name_margin_stop_and_trade_risk():
+    f = load_market("futures_cn")
+    au = f.instrument("au2702", "au")
+    acct = Account(f, D("1000000"))
+    lim = RiskLimits()
+    assert check_order(lim, DayState(), acct, Order(au, "buy", 1), D("600"), {}, stop=D("597")).ok   # 3k = 0.3%
+    d = check_order(lim, DayState(), acct, Order(au, "buy", 1), D("600"), {})
+    assert not d.ok and any("没有止损" in r for r in d.reasons)
+    d = check_order(lim, DayState(), acct, Order(au, "sell", 1), D("600"), {}, stop=D("606"))   # 6k = 0.6%
+    assert not d.ok and any("打到止损" in r for r in d.reasons)
+    d = check_order(lim, DayState(), acct, Order(au, "buy", 2), D("600"), {}, stop=D("599"))    # 120k margin = 12%
+    assert not d.ok and any("单个品种保证金" in r for r in d.reasons)
 
 
 # ---- preflight -------------------------------------------------------------------------

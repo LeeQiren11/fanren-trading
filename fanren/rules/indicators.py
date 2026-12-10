@@ -107,3 +107,86 @@ def highest(xs: Sequence, n: int) -> Series:
 def lowest(xs: Sequence, n: int) -> Series:
     v = _f(xs)
     return [None if i < n - 1 else min(v[i - n + 1:i + 1]) for i in range(len(v))]
+
+
+def adx(high: Sequence, low: Sequence, close: Sequence, n: int = 14) -> Series:
+    """Wilder's ADX."""
+    h, l = _f(high), _f(low)
+    m = len(h)
+    pdm = [0.0] + [max(h[i] - h[i - 1], 0.0) if h[i] - h[i - 1] > l[i - 1] - l[i] else 0.0 for i in range(1, m)]
+    ndm = [0.0] + [max(l[i - 1] - l[i], 0.0) if l[i - 1] - l[i] > h[i] - h[i - 1] else 0.0 for i in range(1, m)]
+    tr = true_range(high, low, close)
+    s_tr, s_p, s_n = _wilder(tr, n, 1), _wilder(pdm, n, 1), _wilder(ndm, n, 1)
+    dx: list[float] = []
+    first = None
+    for i in range(m):
+        if s_tr[i] is None or s_tr[i] == 0:
+            continue
+        pdi, ndi = 100 * s_p[i] / s_tr[i], 100 * s_n[i] / s_tr[i]
+        if first is None:
+            first = i
+        dx.append(0.0 if pdi + ndi == 0 else 100 * abs(pdi - ndi) / (pdi + ndi))
+    out: Series = [None] * m
+    if first is None:
+        return out
+    sm = _wilder(dx, n, 0)
+    for k, v in enumerate(sm):
+        out[first + k] = v
+    return out
+
+
+def stoch_rsi(close: Sequence, rsi_n: int = 14, stoch_n: int = 14, k: int = 3) -> Series:
+    """StochRSI %K (0-100): position of RSI inside its stoch_n range, smoothed by a k-period SMA."""
+    r = rsi(close, rsi_n)
+    raw: Series = [None] * len(r)
+    for i in range(len(r)):
+        win = r[i - stoch_n + 1:i + 1] if i >= stoch_n - 1 else []
+        if len(win) == stoch_n and all(x is not None for x in win):
+            lo, hi = min(win), max(win)
+            raw[i] = 50.0 if hi == lo else 100 * (r[i] - lo) / (hi - lo)
+    out: Series = [None] * len(r)
+    for i in range(len(r)):
+        win = raw[i - k + 1:i + 1] if i >= k - 1 else []
+        if len(win) == k and all(x is not None for x in win):
+            out[i] = sum(win) / k
+    return out
+
+
+def supertrend(high: Sequence, low: Sequence, close: Sequence, n: int = 10, mult: float = 3.0) -> tuple[Series, list[int]]:
+    """(line, direction) with direction 1 up / -1 down / 0 not ready (TradingView definition)."""
+    h, l, c = _f(high), _f(low), _f(close)
+    a = atr(high, low, close, n)
+    line: Series = [None] * len(c)
+    dirs = [0] * len(c)
+    up = dn = None
+    d = 1
+    for i in range(len(c)):
+        if a[i] is None:
+            continue
+        mid = (h[i] + l[i]) / 2
+        bu, bd = mid - mult * a[i], mid + mult * a[i]
+        if up is None:
+            up, dn = bu, bd
+        else:
+            up = max(bu, up) if c[i - 1] > up else bu
+            dn = min(bd, dn) if c[i - 1] < dn else bd
+            if d == -1 and c[i] > dn:
+                d = 1
+            elif d == 1 and c[i] < up:
+                d = -1
+        dirs[i] = d
+        line[i] = up if d == 1 else dn
+    return line, dirs
+
+
+def chop(high: Sequence, low: Sequence, close: Sequence, n: int = 14) -> Series:
+    """Choppiness index (0-100): high = sideways, low = trending. 61.8 / 38.2 are the usual lines."""
+    import math
+    tr = true_range(high, low, close)
+    hh, ll = highest(high, n), lowest(low, n)
+    out: Series = [None] * len(tr)
+    for i in range(n, len(tr)):
+        rng = hh[i] - ll[i]
+        if rng > 0:
+            out[i] = 100 * math.log10(sum(tr[i - n + 1:i + 1]) / rng) / math.log10(n)
+    return out

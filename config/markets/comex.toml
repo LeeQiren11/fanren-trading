@@ -29,6 +29,14 @@ margin = "0.10"
 fee_per_lot = "1.50"
 broker_per_lot = "0.85"
 
+[products.SIL]  # 微型白银，1000 盎司/手
+multiplier = "1000"
+tick = "0.005"
+margin = "0.10"
+fee_per_lot = "0.60"
+broker_per_lot = "0.25"
+
+# CME 金属全天休市的日子（其他美国假日是提前收盘，照常按时段处理）。每年 12 月补下一年。
 [holidays]
-years_covered = []
-dates = []
+years_covered = [2026, 2027]
+dates = ["2026-01-01", "2026-04-03", "2026-12-25", "2027-01-01", "2027-03-26", "2027-12-24"]

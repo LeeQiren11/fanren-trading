@@ -1,0 +1,28 @@
+# 模拟盘设置（操作者可改；AI 不能改）。资金只是记账起点，所有风控都按权益百分比。
+
+[capital]
+futures_cn = "3000000"   # 人民币（一手黄金名义约 60 万，0.3% 风险需要足够权益才开得出 1 手）
+comex = "100000"         # 美元
+
+[futures]
+risk_per_trade = "0.003"   # 开仓手数 = 权益 × 0.3% ÷ (止损距离 × 合约乘数)，向下取整
+shadow_days = 7            # 过了八道关卡的招式先影子观察 7 天才进模拟盘
+max_pending_bars = 2       # 挂单在 2 根 K 线内没成交就作废
+
+# 交易品种 -> 信号用的行情代码
+[futures_cn.products]
+au = "AU"
+ag = "AG"
+cu = "CU"
+IF = "IF"
+
+[comex.products]
+MGC = "GC=F"
+SIL = "SI=F"
+
+# COMEX 不做换月：在活跃月份切换前几个交易日平仓、不开新仓（数据是连续合约）
+[comex.roll]
+MGC = [2, 4, 6, 8, 10, 12]
+SIL = [3, 5, 7, 9, 12]
+flat_days_before = 3       # 活跃月份前一个月最后一个交易日之前 3 个交易日起
+resume_days_after = 2

@@ -1,0 +1,172 @@
+"""The trading service: one process, a loop every minute (systemd unit fanren-runner).
+
+- hourly, 3 minutes after each hour: one futures desk cycle per futures market (data, pending orders,
+  stops, rolls, signals, equity). Errors are recorded per market and never stop the loop;
+- daily (scheduler, by each market's trading calendar): preflight before the session, contract
+  roll check after the China close, end-of-day equity, official China holiday calendar refresh.
+
+    python3 -m fanren.run --db /opt/fanren/data/fanren.db
+    python3 -m fanren.run --once        # one cycle now, print the report (for checks)
+"""
+from __future__ import annotations
+
+import argparse
+import time as _time
+import traceback
+from datetime import date, datetime, time, timedelta, timezone
+from pathlib import Path
+
+from .core import preflight
+from .core.scheduler import Job, tick
+from .data import cn_calendar
+from .markets import load_market
+from .store import Store
+from .trading.futures_desk import FuturesDesk, load_paper, real_feed
+
+FUTURES = ("futures_cn", "comex")
+
+
+class Runner:
+    def __init__(self, store: Store, data_dir: Path, feeds: dict | None = None):
+        self.store, self.data_dir = store, data_dir
+        self.cfg = load_paper()
+        self.plugins = {m: load_market(m) for m in FUTURES}
+        self.feeds = feeds or {m: real_feed(m, self.cfg) for m in FUTURES}
+        self.apply_calendars()
+
+    # ---- calendars ---------------------------------------------------------------------------
+    def apply_calendars(self) -> None:
+        for m, p in self.plugins.items():
+            for y in (date.today().year, date.today().year + 1):
+                days = self.store.get(f"holidays:{m}:{y}")
+                if days is not None:
+                    p.apply_calendar(y, [date.fromisoformat(x) for x in days])
+
+    def refresh_cn_calendar(self, today: date) -> str:
+        out = []
+        for y in (today.year, today.year + 1):
+            if self.store.get(f"holidays:futures_cn:{y}") is not None:
+                continue
+            try:
+                days = cn_calendar.year_holidays(y)
+            except Exception as e:      # next year is published in December; keep trying daily
+                out.append(f"{y} 未取到：{type(e).__name__}")
+                continue
+            for m in ("futures_cn", "cn_a"):
+                self.store.put(f"holidays:{m}:{y}", [x.isoformat() for x in days])
+            out.append(f"{y} 休市日 {len(days)} 天")
+        self.apply_calendars()
+        return "；".join(out) or "已是最新"
+
+    # ---- desks ---------------------------------------------------------------------------------
+    def desk(self, m: str) -> FuturesDesk:
+        p = self.plugins[m]
+        today = datetime.now(timezone.utc).astimezone(p.tz).date()
+        pre = self.store.job_status(f"{m}.preflight", today)
+        from .ai.futures_team import make_reviewer
+        from .rules.setups_futures import SETUPS
+        reviewer = make_reviewer(self.store, m, family_of=lambda s: SETUPS[s][1] if s in SETUPS else "trend")
+        return FuturesDesk(self.store, m, self.feeds[m], self.cfg, plugin=p, paper_allowed=pre in (None, "ok"),
+                           reviewer=reviewer)
+
+    def hourly(self, now: datetime) -> None:
+        hour = now.replace(minute=0, second=0, microsecond=0)
+        if now.minute < 3:
+            return
+        for m in FUTURES:
+            key = f"cycle:{m}"
+            last = self.store.get(key, {})
+            if last.get("hour") == hour.isoformat():
+                continue
+            try:
+                detail = self.desk(m).cycle(now)
+                status = "ok"
+            except Exception as e:
+                detail, status = f"{type(e).__name__}: {e}\n{traceback.format_exc(limit=3)}", "failed"
+            self.store.put(key, {"hour": hour.isoformat(), "status": status, "detail": detail[:2000],
+                                 "at": now.isoformat(timespec="seconds")})
+
+    def preflight_fn(self, m: str):
+        p = self.plugins[m]
+
+        def fresh(plugin, day):
+            r = self.store.db.execute("SELECT MAX(ts) FROM ibars WHERE market=? AND period='1h'", (m,)).fetchone()
+            have = datetime.fromisoformat(r[0]) if r and r[0] else None
+            ok = have is not None and datetime.now(timezone.utc) - have < timedelta(days=4)
+            return preflight.CheckResult("data_fresh", ok, f"最新小时线 {have}")
+
+        def run(day: date) -> str:
+            rep = preflight.run(p, day, [preflight.holidays_covered, fresh, preflight.disk_free(self.data_dir, 2.0)])
+            text = "；".join(f"{r.key}:{'通过' if r.passed else '未通过'} {r.detail}" for r in rep.results)
+            if not rep.passed:
+                raise RuntimeError("预检未通过：" + text)
+            return text
+        return run
+
+    def jobs(self) -> list[Job]:
+        cn, cx = self.plugins["futures_cn"], self.plugins["comex"]
+        desk_cn = lambda: self.desk("futures_cn")
+
+        def rolls(day: date) -> str:
+            d = desk_cn()
+            from .trading.futures_desk import CycleReport
+            rep = CycleReport()
+            for p in d.products:
+                d.update_roll(p, day, rep)
+            return str(rep)
+
+        def research(m: str):
+            def fn(day: date) -> str:
+                key = f"research:{m}"
+                if self.store.get(key) == day.strftime("%Y-%m"):
+                    return "本月已跑"
+                from .research.futures_gates import report
+                out = report(self.store, m, list(self.cfg[m]["products"]), day)
+                if "历史不够" not in out or "@" in out:
+                    self.store.put(key, day.strftime("%Y-%m"))
+                return out
+            return fn
+
+        return [
+            Job("futures_cn.research", cn, time(16, 30), research("futures_cn"), catch_up=True),
+            Job("comex.research", cx, time(17, 30), research("comex"), catch_up=True),
+            Job("futures_cn.calendar", cn, time(8, 0), self.refresh_cn_calendar, catch_up=True),
+            Job("futures_cn.preflight", cn, time(8, 40), self.preflight_fn("futures_cn"), catch_up=True),
+            Job("futures_cn.equity", cn, time(15, 35), lambda day: desk_cn().record_day(day), catch_up=True),
+            Job("futures_cn.roll", cn, time(15, 40), rolls, catch_up=True),
+            Job("comex.preflight", cx, time(8, 0), self.preflight_fn("comex"), catch_up=True),
+            Job("comex.equity", cx, time(17, 10), lambda day: self.desk("comex").record_day(day), catch_up=True),
+        ]
+
+    def loop(self) -> None:
+        jobs = self.jobs()
+        while True:
+            now = datetime.now(timezone.utc)
+            try:
+                tick(self.store, jobs, now)
+                self.hourly(now)
+            except Exception:
+                traceback.print_exc()
+            _time.sleep(60 - datetime.now(timezone.utc).second + 1)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--db", default="/opt/fanren/data/fanren.db")
+    ap.add_argument("--once", action="store_true")
+    a = ap.parse_args()
+    store = Store(a.db)
+    r = Runner(store, Path(a.db).parent)
+    if a.once:
+        print(r.refresh_cn_calendar(date.today()))
+        for m in FUTURES:
+            try:
+                print(m, r.desk(m).cycle())
+            except Exception as e:
+                print(m, "FAILED", type(e).__name__, e)
+        return
+    r.loop()
+
+
+if __name__ == "__main__":
+    main()
