@@ -21,6 +21,7 @@ class Mark:
     at: datetime
     source: str
     external_cny: D = D(0)  # cumulative since the frozen opening snapshot
+    internal_cny: D = D(0)
 
 
 def initialize(db):
@@ -43,9 +44,11 @@ def checked(marks, cut):
         raise ValueError('empty/duplicate accounts or non-UTC cut')
     for m in rows:
         if (not all((m.account, m.market, m.currency, m.source)) or m.at != cut or
-            not all(v.is_finite() for v in (m.equity, m.rate, m.external_cny)) or
+            not all(v.is_finite() for v in (m.equity, m.rate, m.external_cny, m.internal_cny)) or
             m.rate <= 0 or (m.currency == 'CNY' and m.rate != 1)):
             raise ValueError('missing or invalid common-cut valuation or FX')
+    if sum(m.internal_cny for m in rows) != 0:
+        raise ValueError("unbalanced internal transfers")
     return rows
 
 
@@ -53,7 +56,7 @@ def freeze_open(store, day, cut, marks):
     rows = checked(marks, cut)
     if day != cut.date().isoformat():
         raise ValueError("opening cut outside risk day")
-    if any(m.equity <= 0 or m.external_cny != 0 for m in rows):
+    if any(m.equity <= 0 or m.external_cny != 0 or m.internal_cny != 0 for m in rows):
         raise ValueError('invalid opening equity/flows')
     with store.tx() as db:
         initialize(db)
@@ -74,7 +77,7 @@ def _assess(store, day, cut, marks, limits):
         for m in rows:
             for scope in ('global', 'market:'+m.market):
                 start, now = buckets.get(scope,(D(0),D(0)))
-                buckets[scope] = start+opening[m.account][2], now+m.equity*m.rate-m.external_cny
+                buckets[scope] = start+opening[m.account][2], now+m.equity*m.rate-m.external_cny-m.internal_cny
         for scope,(start,now) in buckets.items():
             loss = (start-now)/start
             threshold = limits.global_daily_loss if scope=='global' else limits.market_daily_loss
@@ -95,7 +98,7 @@ def _assess(store, day, cut, marks, limits):
                        (day, "global", f"组合回撤 {drawdown}", cut.isoformat()))
         store.put("portfolio_valuation:" + cut.isoformat(), [
             dict(account=m.account, market=m.market, currency=m.currency, equity=str(m.equity),
-                 fx=str(m.rate), source=m.source, external_cny=str(m.external_cny)) for m in rows])
+                 fx=str(m.rate), source=m.source, external_cny=str(m.external_cny), internal_cny=str(m.internal_cny)) for m in rows])
         store.put("portfolio_assessment", dict(day=day, cut=cut.isoformat(), valid=True,
                                               markets=sorted({m.market for m in rows})))
         # No implicit release on restart, recovery of prices, or a new local market day.

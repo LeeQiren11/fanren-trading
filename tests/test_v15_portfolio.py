@@ -72,3 +72,32 @@ def test_high_water_ignores_external_inflow_and_latches_drawdown():
     flags = assess(s, DAY, cut, [replace(ROWS[0], at=cut, equity=D(600000), external_cny=D(100000)),
                                  replace(ROWS[1], at=cut)], limits)
     assert len(flags) == 1 and flags[0][1] == "global" and "回撤" in flags[0][2]
+
+
+def test_runner_reads_two_account_cut_and_never_auto_resumes(tmp_path):
+    import json
+    from datetime import timedelta
+    from test_v15_scheduler_trace import runner
+    store = Store(tmp_path/"valuation.sqlite")
+    member = {"a":["futures_cn","CNY"], "b":["us","USD"]}
+    def run(cut, loss=False):
+        r = runner(store, tmp_path)
+        r.cfg.update(portfolio={"accounts":member})
+        r.cfg["futures"]["valuation_max_age_seconds"] = 3600
+        opening = [dict(account=m.account,market=m.market,currency=m.currency,equity=str(m.equity),
+                        rate=str(m.rate), source="fixed", at=CUT.isoformat()) for m in ROWS]
+        current = [dict(row, at=cut.isoformat()) for row in opening]
+        if loss:
+            current[0]["equity"], current[1]["equity"] = "488000", "100200"
+        (tmp_path/"portfolio-marks.json").write_text(json.dumps(dict(cut=cut.isoformat(),opening=opening,current=current)))
+        r.hourly(cut)
+    run(CUT+timedelta(minutes=3), True)
+    store.db.close()
+    store = Store(tmp_path/"valuation.sqlite")
+    run(CUT+timedelta(hours=14,minutes=3))
+    assert store.db.execute("SELECT reason FROM risk_halt WHERE scope='global'").fetchall() == [("0.011",)]
+    balanced = [replace(ROWS[0],equity=D(490000),internal_cny=D(-10000)),
+                replace(ROWS[1],equity=D(102000),internal_cny=D(10000))]
+    fresh = Store()
+    freeze_open(fresh,DAY,CUT,ROWS)
+    assert not assess(fresh,DAY,CUT,balanced,RiskLimits())

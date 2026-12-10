@@ -75,6 +75,11 @@ class Runner:
         hour = now.replace(minute=0, second=0, microsecond=0)
         if now.minute < 3:
             return
+        if members := self.cfg.get("portfolio", {}).get("accounts"):
+            from .core.valuation import refresh
+            from .core.risk import RiskLimits
+            refresh(self.store, self.data_dir / "portfolio-marks.json", members, now,
+                    self.cfg["futures"].get("valuation_max_age_seconds"), RiskLimits.load())
         for m in FUTURES:
             key = f"cycle:{m}"
             last = self.store.get(key, {})
