@@ -155,17 +155,19 @@ def main() -> None:
     ap.add_argument("--db", default="/opt/fanren/data/fanren.db")
     ap.add_argument("--once", action="store_true")
     a = ap.parse_args()
-    store = Store(a.db)
-    r = Runner(store, Path(a.db).parent)
-    if a.once:
-        print(r.refresh_cn_calendar(date.today()))
-        for m in FUTURES:
-            try:
-                print(m, r.desk(m).cycle())
-            except Exception as e:
-                print(m, "FAILED", type(e).__name__, e)
-        return
-    r.loop()
+    from .maintenance import engine_lock
+    with engine_lock(a.db):
+        store = Store(a.db)
+        r = Runner(store, Path(a.db).parent)
+        if a.once:
+            print(r.refresh_cn_calendar(date.today()))
+            for m in FUTURES:
+                try:
+                    print(m, r.desk(m).cycle())
+                except Exception as e:
+                    print(m, "FAILED", type(e).__name__, e)
+            return
+        r.loop()
 
 
 if __name__ == "__main__":
