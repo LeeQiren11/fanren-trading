@@ -49,6 +49,10 @@ CREATE TABLE IF NOT EXISTS decisions (
   setup TEXT NOT NULL, symbol TEXT NOT NULL, side INTEGER NOT NULL, action TEXT NOT NULL,
   mode TEXT NOT NULL, reason TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS decision_fills (
+  fill_id INTEGER PRIMARY KEY REFERENCES fills(id), decision_id INTEGER NOT NULL REFERENCES decisions(id)
+);
+CREATE INDEX IF NOT EXISTS by_trade_decision ON decision_fills(decision_id);
 CREATE TABLE IF NOT EXISTS kv (
   k TEXT PRIMARY KEY, v TEXT NOT NULL, updated TEXT NOT NULL
 );
@@ -164,9 +168,9 @@ class Store:
         return self.db.execute(q + " ORDER BY id", args).fetchall()
 
     def log_decision(self, ts: datetime, market: str, team: str, setup: str, symbol: str, side: int,
-                     action: str, mode: str, reason: str = "") -> None:
-        self.db.execute("INSERT INTO decisions(ts,market,team,setup,symbol,side,action,mode,reason) VALUES(?,?,?,?,?,?,?,?,?)",
-                        (ts.isoformat(), market, team, setup, symbol, side, action, mode, reason[:500]))
+                     action: str, mode: str, reason: str = "") -> int:
+        return self.db.execute("INSERT INTO decisions(ts,market,team,setup,symbol,side,action,mode,reason) VALUES(?,?,?,?,?,?,?,?,?)",
+                        (ts.isoformat(), market, team, setup, symbol, side, action, mode, reason[:500])).lastrowid
 
     # ---- small state (roll state, last run marks) ------------------------------------------
     def get(self, k: str, default=None):
@@ -198,12 +202,14 @@ class Store:
                       if not o and date.fromisoformat(d).weekday() < 5)
 
     # ---- ledger journal -----------------------------------------------------------------
-    def record_fill(self, market: str, fill, mode: str, tag: str = "", ts: Optional[datetime] = None) -> None:
+    def record_fill(self, market: str, fill, mode: str, tag: str = "", ts: Optional[datetime] = None, decision_id: Optional[int] = None) -> None:
         if mode not in ("backtest", "shadow", "paper"):
             raise ValueError("mode must be backtest / shadow / paper")
-        self.db.execute("INSERT INTO fills(market,ts,symbol,side,qty,price,fees,mode,tag) VALUES(?,?,?,?,?,?,?,?,?)",
+        cursor = self.db.execute("INSERT INTO fills(market,ts,symbol,side,qty,price,fees,mode,tag) VALUES(?,?,?,?,?,?,?,?,?)",
                         (market, ts.isoformat() if ts else _now(), fill.inst.symbol, fill.side, fill.qty, str(fill.price),
                          str(fill.fees.total), mode, tag))
+        if decision_id is not None:
+            self.db.execute('INSERT INTO decision_fills VALUES(?,?)', (cursor.lastrowid, decision_id))
 
     def record_equity(self, market: str, day: date, equity: Decimal) -> None:
         self.db.execute("INSERT INTO equity VALUES(?,?,?) ON CONFLICT(market,day) DO UPDATE SET equity=excluded.equity",

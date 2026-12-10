@@ -22,4 +22,8 @@
 |T14 离线保护|—|—|未验收|目标账户、官方仿真保护回单|
 |T15 迁移回退|deploy|—|未验收|重复迁移、异目录恢复、单引擎切换|
 
+## 国内黄金正常与恢复记录
+
+在仓库根目录分别运行 `python -m pytest -q -s 'tests/test_v15_scheduler_trace.py::test_trace_from_scheduler[normal]'` 和 `python -m pytest -q -s 'tests/test_v15_scheduler_trace.py::test_trace_from_scheduler[restart]'`。均走 Runner.hourly → 国内黄金 Donchian 影子策略 → 实际月份 au2702 → 委托 → 成交 → 保护退出 → 固定外部预期对照。开仓 603 × 2、平仓 590 × 2、两侧手续费各 20 元；重放账本权益 2,973,960 元，末仓为零。按 decision_id 查询 decision_fills 和 trade_reconciliation。恢复样本在写入成交后真实退出，再从同一磁盘库继续。固定对账单由测试提供，不是券商回单；覆盖单笔核账，不代表已接通账户级日终外部对账任务。
+
 T7 样本：国内黄金具体月份 au2702，固定 600 元、80 手成交量；预期先买 2 手，再卖 2 手。子进程通过连接专属 SQLite AFTER 触发器在行变更后 `os._exit(73)`，父进程验证退出码和重开后的状态。未使用生产账户、数据库或密钥。四周观测、券商回单、实盘业绩均未取得。

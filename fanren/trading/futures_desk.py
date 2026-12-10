@@ -239,7 +239,7 @@ class FuturesDesk:
             if isinstance(r, Reject):
                 return False
             acct.apply(r)
-            self.store.record_fill(self.mid, r, mode, tag, ts=start)
+            self.store.record_fill(self.mid, r, mode, tag, ts=start, decision_id=o.get('decision_id'))
             self.store.db.execute("DELETE FROM kv WHERE k=?", (key,))
             self._log(b.ts, o["team"], o["setup"], sym, o["side"], "平仓", mode, o.get("why", ""), rep)
             return True
@@ -273,8 +273,8 @@ class FuturesDesk:
         except LedgerError as e:
             self._log(b.ts, o["team"], o["setup"], sym, o["side"], "账本拒绝", mode, str(e), rep)
             return True
-        self.store.record_fill(self.mid, r, mode, tag, ts=start)
-        self.store.put(key, {"symbol": sym, "mode": mode, "tag": tag, "side": o["side"], "stop": str(stop),
+        self.store.record_fill(self.mid, r, mode, tag, ts=start, decision_id=o.get('decision_id'))
+        self.store.put(key, {"decision_id": o.get('decision_id'), "protected_qty": r.qty, "symbol": sym, "mode": mode, "tag": tag, "side": o["side"], "stop": str(stop),
                              "take": o.get("take"), "setup": o["setup"], "team": o["team"],
                              "opened": b.ts.isoformat(), "checked": o["after"], "entry": str(r.price)})
         self._log(b.ts, o["team"], o["setup"], sym, o["side"], f"开仓 {qty} 手 @ {r.price}", mode, o.get("why", ""), rep)
@@ -315,7 +315,7 @@ class FuturesDesk:
                     px = min(max(px, lim[0]), lim[1])
                 fill = Fill(inst, side, abs(pos.qty), px, self.plugin.fees(inst, side, abs(pos.qty), px))
                 acct.apply(fill)
-                self.store.record_fill(self.mid, fill, m["mode"], m["tag"], ts=b.ts)
+                self.store.record_fill(self.mid, fill, m["mode"], m["tag"], ts=b.ts, decision_id=m.get('decision_id'))
                 self.store.db.execute("DELETE FROM kv WHERE k=?", (key,))
                 self._log(b.ts, m["team"], m["setup"], m["symbol"], m["side"], why, m["mode"], f"@ {px}", rep)
                 m = None
@@ -375,7 +375,7 @@ class FuturesDesk:
                 rep.add(f"{m['symbol']} 换月 → {main}")
 
     def _close_order(self, m: dict, after: datetime) -> dict:
-        return {"mode": m["mode"], "tag": m["tag"], "symbol": m["symbol"], "kind": "close", "side": m["side"],
+        return {"decision_id": m.get('decision_id'), "mode": m["mode"], "tag": m["tag"], "symbol": m["symbol"], "kind": "close", "side": m["side"],
                 "after": after.isoformat(), "setup": m["setup"], "team": m["team"]}
 
     def _pending_close(self, m: dict) -> bool:
@@ -409,10 +409,10 @@ class FuturesDesk:
                     last_ts = bars[-1].ts.isoformat()
                     if self.store.get(mark) == last_ts:
                         continue
-                    self.store.put(mark, last_ts)
                     sig = fn(bars)
                     i = len(bars) - 1
-                    if i < sig.warmup:
+                    if i < sig.warmup or (not sig.exits[i] and sig.entries[i] is None):
+                        self.store.put(mark, last_ts)
                         continue
                     sym = self.traded(p)
                     if sym is None:
@@ -459,9 +459,15 @@ class FuturesDesk:
                              "stop": str(round_price(ref * ratio, self.inst(sym).tick)),
                              "take": None if e.take is None else str(round_price(ref * e.take / bars[i].close, self.inst(sym).tick)),
                              "setup": full, "team": team, "why": note, "size": size}
-                    self._queue(order)
+                    with self.store.tx():
+                        if self.store.get(mark) == last_ts:
+                            continue
+                        order['decision_id'] = self.store.log_decision(bars[i].ts, self.mid, team, full, sym,
+                                                                        e.side, '进场信号', mode, note)
+                        self._queue(order)
+                        self.store.put(mark, last_ts)
                     pend.append(order)
-                    self._log(bars[i].ts, team, full, sym, e.side, "进场信号", mode, note, rep)
+                    rep.add(f'{full} {sym} 进场信号（{note}）')
 
     # ---- 6. equity ----------------------------------------------------------------------------
     def mark(self) -> Decimal:
