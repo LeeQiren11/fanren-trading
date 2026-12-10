@@ -5,6 +5,7 @@ import json
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
+from ..ai import thesis as ledger
 from ..markets import DESKS, load_market
 from ..research.book import Book
 from ..store import Store
@@ -63,6 +64,8 @@ def _futures(store: Store, mid: str) -> dict:
         "decisions": [dict(zip(("ts", "team", "setup", "symbol", "side", "action", "mode", "reason"), r)) for r in dec],
         "shadow_board": sorted(board, key=lambda x: -x["pnl"])[:10],
         "gold_silver": ratio,
+        "theses": ledger.board(store, mid),
+        "thesis_score": ledger.scorecard(store, mid),
     }
 
 

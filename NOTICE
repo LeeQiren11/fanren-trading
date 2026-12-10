@@ -11,6 +11,19 @@ market-plugin instruments. A copy of the Apache License 2.0 is at
 https://www.apache.org/licenses/LICENSE-2.0
 
 
+This product also includes material adapted from stock-scanner
+(https://github.com/DR-lin-eng/stock-scanner), licensed under the MIT License.
+Copyright (c) 2024 linzefeng. Adapted parts (rewritten on the Python standard library):
+- the 25 core financial-ratio catalogue and its Chinese field names (fanren/research/fundamentals.py);
+- the idea of a Chinese risk-word list with announcements weighted above news
+  (fanren/research/cn_news_risk.py).
+The same MIT License text below applies to this material.
+
+This product uses ideas (no code) from LangAlpha (https://github.com/ginlix-ai/LangAlpha),
+licensed under the Apache License 2.0, Copyright the LangAlpha authors: the thesis-tracker
+research skill (falsifiable pillars with break thresholds, append-only evidence ledger, named
+drift checks), reduced and rewritten as fanren/ai/thesis.py.
+
 This product also includes material adapted from tick-stock-panel
 (https://github.com/shy3130/tick-stock-panel, commit ef7a9c9, the "TSP Workbench" part),
 licensed under the MIT License. Copyright (c) 2026 tick-stock-panel contributors.

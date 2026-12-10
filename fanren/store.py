@@ -44,6 +44,15 @@ CREATE TABLE IF NOT EXISTS ibars (
   volume INTEGER NOT NULL, oi INTEGER, trading_day TEXT, n INTEGER NOT NULL DEFAULT 1,
   source TEXT NOT NULL, PRIMARY KEY (market, symbol, period, ts)
 );
+
+CREATE TABLE IF NOT EXISTS theses(
+  id INTEGER PRIMARY KEY, market TEXT, product TEXT, symbol TEXT, side INTEGER, setup TEXT,
+  opened TEXT, claim TEXT, bear_case TEXT, invalidation TEXT, invalid_price TEXT, proof_by TEXT,
+  status TEXT DEFAULT 'open', closed TEXT, outcome TEXT);
+CREATE TABLE IF NOT EXISTS thesis_rows(
+  id INTEGER PRIMARY KEY, thesis_id INTEGER, ts TEXT, signal TEXT, fact TEXT, source TEXT);
+CREATE INDEX IF NOT EXISTS theses_open ON theses(market, status);
+
 CREATE TABLE IF NOT EXISTS decisions (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, market TEXT NOT NULL, team TEXT NOT NULL,
   setup TEXT NOT NULL, symbol TEXT NOT NULL, side INTEGER NOT NULL, action TEXT NOT NULL,
