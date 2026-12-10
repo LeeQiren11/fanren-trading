@@ -77,6 +77,14 @@ CREATE TABLE IF NOT EXISTS shadow_sessions (
   market TEXT NOT NULL, trial INTEGER NOT NULL, fingerprint TEXT NOT NULL, day TEXT NOT NULL,
   observed_at TEXT NOT NULL, PRIMARY KEY(market,trial,fingerprint,day)
 );
+CREATE TABLE IF NOT EXISTS council_requests (
+ fingerprint TEXT PRIMARY KEY, decision_id INTEGER NOT NULL, packet TEXT NOT NULL,
+ cutoff TEXT NOT NULL, deadline TEXT NOT NULL, prompt_version TEXT NOT NULL, lease TEXT, completed TEXT
+);
+CREATE TABLE IF NOT EXISTS council_opinions (
+ fingerprint TEXT NOT NULL, role TEXT NOT NULL, model TEXT NOT NULL, prompt_version TEXT NOT NULL,
+ received TEXT NOT NULL, status TEXT NOT NULL, answer TEXT, PRIMARY KEY(fingerprint,role)
+);
 CREATE TABLE IF NOT EXISTS kv (
   k TEXT PRIMARY KEY, v TEXT NOT NULL, updated TEXT NOT NULL
 );

@@ -26,7 +26,10 @@ def decision(store, number):
     fills = records(store.db.execute(
         "SELECT f.* FROM decision_fills d JOIN fills f ON f.id=d.fill_id "
         "WHERE d.decision_id=? ORDER BY f.id", (number,)))
-    return dict(decision=rows[0], fills=fills, reconciliation=reconciliations(store, number))
+    opinions = records(store.db.execute(
+        "SELECT r.fingerprint,r.cutoff,r.deadline,o.role,o.model,o.status,o.answer,o.received,o.prompt_version "
+        "FROM council_requests r LEFT JOIN council_opinions o USING(fingerprint) WHERE r.decision_id=?", (number,)))
+    return dict(decision=rows[0], fills=fills, opinions=opinions, reconciliation=reconciliations(store, number))
 
 
 def market_health(store, now=None):

@@ -638,6 +638,12 @@ class FuturesDesk:
                             continue
                         order['decision_id'] = self.store.log_decision(bars[i].ts, self.mid, team, full, sym,
                                                                         e.side, '进场信号', mode, note)
+                        from ..ai.council import enqueue
+                        evidence = dict(market=self.mid, setup=full, signal=last_ts, symbol=sym, side=e.side,
+                                        close=str(bars[i].close), stop=order["stop"], mode=mode,
+                                        team=team, strategy_version=hashlib.sha256(Path(fn.__code__.co_filename).read_bytes()).hexdigest(),
+                                        pending=len(pend), protections=len(metas))
+                        enqueue(self.store, order["decision_id"], evidence, bars[i].ts, bars[i].ts + timedelta(hours=1))
                         self._queue(order)
                         self.store.put(mark, last_ts)
                     pend.append(order)
