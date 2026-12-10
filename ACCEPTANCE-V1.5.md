@@ -22,6 +22,10 @@
 |T14 离线保护|—|—|未验收|目标账户、官方仿真保护回单|
 |T15 迁移回退|deploy|—|未验收|重复迁移、异目录恢复、单引擎切换|
 
+## 旧库重启的保护差异
+
+`python -m pytest -q tests/test_v15_cold_start.py`。分别制造净仓无保护、保护数量偏小、方向相反、历史保护未记录数量、空仓残留保护。关闭数据库后通过 Runner.hourly 重新打开；即使本日预检成功，旧开仓队列也不能增加模拟盘风险，合法退出不受拦截。查看快照市场字段 `protection_gaps`：null 表示尚无核对结果，空列表表示该次检查没有发现数量或方向差异。此检查不是券商保护回执，也不验证冻结资金和挂单余量。
+
 ## 国内黄金正常与恢复记录
 
 在仓库根目录分别运行 `python -m pytest -q -s 'tests/test_v15_scheduler_trace.py::test_trace_from_scheduler[normal]'` 和 `python -m pytest -q -s 'tests/test_v15_scheduler_trace.py::test_trace_from_scheduler[restart]'`。均走 Runner.hourly → 国内黄金 Donchian 影子策略 → 实际月份 au2702 → 委托 → 成交 → 保护退出 → 固定外部预期对照。开仓 603 × 2、平仓 590 × 2、两侧手续费各 20 元；重放账本权益 2,973,960 元，末仓为零。按 decision_id 查询 decision_fills 和 trade_reconciliation。恢复样本在写入成交后真实退出，再从同一磁盘库继续。固定对账单由测试提供，不是券商回单；覆盖单笔核账，不代表已接通账户级日终外部对账任务。

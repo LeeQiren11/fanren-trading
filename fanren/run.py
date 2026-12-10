@@ -59,9 +59,9 @@ class Runner:
         return "；".join(out) or "已是最新"
 
     # ---- desks ---------------------------------------------------------------------------------
-    def desk(self, m: str) -> FuturesDesk:
+    def desk(self, m: str, now: datetime | None = None) -> FuturesDesk:
         p = self.plugins[m]
-        today = datetime.now(timezone.utc).astimezone(p.tz).date()
+        today = (now or datetime.now(timezone.utc)).astimezone(p.tz).date()
         pre = self.store.job_status(f"{m}.preflight", today)
         from .ai.futures_team import make_reviewer
         from .rules.setups_futures import SETUPS
@@ -79,7 +79,7 @@ class Runner:
             if last.get("hour") == hour.isoformat():
                 continue
             try:
-                detail = self.desk(m).cycle(now)
+                detail = self.desk(m, now).cycle(now)
                 status = "ok"
             except Exception as e:
                 detail, status = f"{type(e).__name__}: {e}\n{traceback.format_exc(limit=3)}", "failed"

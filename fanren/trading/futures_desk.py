@@ -185,15 +185,36 @@ class FuturesDesk:
         pend.append(order)
         self.store.put(f"pending:{self.mid}", pend)
 
+    def protection_gaps(self) -> list[dict]:
+        """Rebuild paper quantities from fills; never infer protection from a position."""
+        net = {(tag, symbol): qty for tag, symbol, qty in self.store.db.execute(
+            "SELECT tag,symbol,SUM(CASE side WHEN 'buy' THEN qty ELSE -qty END) "
+            "FROM fills WHERE market=? AND mode='paper' GROUP BY tag,symbol", (self.mid,))}
+        meta = {(m['tag'], m['symbol']): m for _, m in self.metas() if m['mode'] == 'paper'}
+        gaps = []
+        for tag, symbol in sorted(net.keys() | meta.keys()):
+            qty = net.get((tag, symbol), 0)
+            protection = meta.get((tag, symbol))
+            covered = protection.get('protected_qty') if protection else None
+            if not qty and not protection:
+                continue
+            if (not qty or not protection or type(covered) is not int or covered != abs(qty)
+                    or protection.get('side') != (1 if qty > 0 else -1)):
+                gaps.append(dict(tag=tag, symbol=symbol, net=qty, protected=covered))
+        return gaps
+
     def fill_pending(self, rep: CycleReport) -> None:
+        gaps = self.protection_gaps()
+        self.store.put(f'protection_gaps:{self.mid}', gaps)
         pend = self.store.get(f"pending:{self.mid}", [])
         keep = []
         for o in pend:
             if o['kind'] == 'open' and o['mode'] == 'paper':
                 from ..core.portfolio import active_halt
                 halt = active_halt(self.store.db, self.mid)
-                if halt or not self.paper_allowed:
-                    reason = f'持续熔断 {halt[0]}: {halt[1]}' if halt else '执行前预检未通过'
+                if halt or gaps or not self.paper_allowed:
+                    reason = (f'持续熔断 {halt[0]}: {halt[1]}' if halt else
+                              '成交净仓与保护记录不符' if gaps else '执行前预检未通过')
                     self._log(datetime.fromisoformat(o['after']), o['team'], o['setup'], o['symbol'],
                               o['side'], '风控拒绝', 'paper', reason, rep)
                     continue

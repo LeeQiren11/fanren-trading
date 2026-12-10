@@ -93,6 +93,7 @@ def build(store: Store, now: datetime | None = None) -> dict:
                 "open": p.is_open(now), "trading_day": p.is_trading_day(local.date()),
                 "local_time": local.strftime("%m-%d %H:%M"), "tz": p.cfg["timezone"],
                 "equity": last, "day_change": None if last is None or prev is None else last / prev - 1,
+                "protection_gaps": store.get(f"protection_gaps:{mid}"),
                 "curve": eq,
                 "jobs": _jobs(store, mid, local.date().isoformat()),
                 "preflight": None if pre is None else {"ok": pre[0] == "ok", "detail": pre[1]},
