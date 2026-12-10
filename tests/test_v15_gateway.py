@@ -49,3 +49,24 @@ def test_execution_replay_and_cancel_race(tmp_path, cancel_first):
     with pytest.raises(ValueError, match="conflicting"):
         service.apply(ORDER.client, Report(ORDER.client, broker, (Execution("A", 2, D(600), D(10)),)))
     assert service.state(ORDER.client) == end
+
+
+def test_binding_and_residual_reservation():
+    store = Store()
+    venue = ReplayGateway()
+    with pytest.raises(ValueError, match="路由"):
+        OrderService(store, venue, "production", "shadow")
+    with pytest.raises(ValueError, match="模式"):
+        OrderService(store, venue, "test", "shadow", mode="live")
+    assert not venue.orders
+    service = OrderService(store, venue, "test", "shadow")
+    order = Intent("protected", "au2702", "buy", 10, D(60000), D(596))
+    broker = service.submit(order)["broker"]
+    assert service.account_state()["reserved"] == 600000
+    service.apply(order.client, Report(order.client, broker, (Execution("a", 4, D(600), D(40)),)))
+    assert service.account_state() == dict(positions={"au2702":4}, local_stop_quantity={"au2702":4},
+                                           fees=D(40), reserved=D(360000))
+    service.cancel(order.client)
+    assert service.account_state()["reserved"] == 0
+    venue.online = False
+    assert service.state(order.client)["cancelled"] == 6

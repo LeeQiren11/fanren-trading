@@ -17,6 +17,8 @@ class Intent:
     symbol: str
     side: str
     qty: int
+    reserve_unit: Decimal = Decimal(0)
+    stop: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -36,15 +38,18 @@ class Report:
 
 
 class Gateway(Protocol):
+    def identity(self) -> tuple[str, str, str]: ...
     def submit(self, order: Intent) -> Report: ...
     def lookup(self, client: str) -> Report | None: ...
     def cancel(self, client: str) -> Report: ...
 
 
 class OrderService:
-    def __init__(self, store: Store, gateway: Gateway, venue: str, account: str):
+    def __init__(self, store: Store, gateway: Gateway, venue: str, account: str, mode="replay"):
         if not venue or not account:
             raise ValueError("gateway and account required")
+        if gateway.identity() != (mode, venue, account) or mode != "replay":
+            raise ValueError("账户模式或路由不匹配")
         self.store, self.gateway = store, gateway
         self.scope = (venue, account)
 
@@ -64,16 +69,24 @@ class OrderService:
                 or type(intent.qty) is not int or intent.qty < 1):
             raise ValueError("invalid intent")
         key = (*self.scope, intent.client)
+        reserve = intent.reserve_unit
+        if (not reserve.is_finite() or reserve < 0 or
+                (intent.stop is not None and (not intent.stop.is_finite() or intent.stop <= 0))):
+            raise ValueError("invalid reservation or stop")
         spec = (intent.symbol, intent.side, intent.qty)
+        terms = dict(unit=str(reserve), stop=None if intent.stop is None else str(intent.stop))
+
         with self.store.tx() as db:
             previous = db.execute("SELECT symbol,side,qty FROM gateway_orders "
                                   "WHERE venue=? AND account=? AND client=?", key).fetchone()
-            if previous and previous != spec:
+            terms_key = "gateway_terms:" + repr(key)
+            if previous and (previous != spec or self.store.get(terms_key, dict(unit="0",stop=None)) != terms):
                 raise ValueError("client ID reused with different terms")
             if not previous:
                 if db.execute("SELECT 1 FROM gateway_orders WHERE venue=? AND account=? "
                               "AND status='unknown'", self.scope).fetchone():
                     raise ValueError("account has unresolved order")
+                self.store.put(terms_key, terms)
                 db.execute("INSERT INTO gateway_orders(venue,account,client,symbol,side,qty,status) "
                            "VALUES(?,?,?,?,?,?,'unknown')", (*key, *spec))
         if previous:
@@ -83,6 +96,25 @@ class OrderService:
         except (TimeoutError, ConnectionError):
             return self.recover(intent.client)
         return self.apply(intent.client, report)
+
+    def account_state(self):
+        """Rebuild the replay account quantities, charges and active reservations."""
+        from decimal import Decimal as D
+        positions, protected, frozen, fees = {}, {}, D(0), D(0)
+        for client, symbol, side, qty, filled, cancelled in self.store.db.execute(
+                "SELECT client,symbol,side,qty,filled,cancelled FROM gateway_orders WHERE venue=? AND account=?",
+                self.scope):
+            terms = self.store.get("gateway_terms:" + repr((*self.scope, client)), {})
+            signed = filled if side == "buy" else -filled
+            positions[symbol] = positions.get(symbol, 0) + signed
+            if terms.get("stop"):
+                protected[symbol] = protected.get(symbol, 0) + signed
+            if not cancelled:
+                frozen += (qty-filled)*D(terms.get("unit", "0"))
+        for (fee,) in self.store.db.execute("SELECT fee FROM gateway_fills WHERE venue=? AND account=?", self.scope):
+            fees += D(fee)
+        return dict(positions=positions, local_stop_quantity={sym:min(abs(q), max(0, protected.get(sym,0) * (1 if q>0 else -1)))
+                    for sym,q in positions.items()}, fees=fees, reserved=frozen)
 
     def recover(self, client):
         # Persist uncertainty before network IO, even if this process exits during lookup.
@@ -143,10 +175,14 @@ class OrderService:
 
 class ReplayGateway:
     """Independent in-memory venue. Tests control disconnects and the event tape."""
-    def __init__(self):
+    def __init__(self, venue="test", account="shadow"):
+        self.binding = ("replay", venue, account)
         self.orders = {}
         self.online = True
         self.lose_ack = False
+
+    def identity(self):
+        return self.binding
 
     def lookup(self, client):
         if not self.online:
