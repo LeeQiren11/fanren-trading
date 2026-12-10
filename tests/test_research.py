@@ -129,3 +129,14 @@ def test_book_budget_holdout_failures():
     f = book.failures("cn_a")
     assert f[0]["name"] == "trend_b" and "G2" in f[0]["failed"][0]
     assert book.leaderboard("cn_a")[0]["tier"] == "rejected"
+
+
+def test_oos_cost_report_reproducible():
+    from fanren.research.performance import report
+    bars = mk(walk(450, 3, 0.001))
+    value = report(A, S, bars, 120)
+    assert value == report(A, S, bars, 120)
+    assert value["observations"] == 330 and len(value["data_sha256"]) == 64
+    base, double, triple = value["results"]
+    assert base["closed_trades"] > 0
+    assert D(base["net_return"]) > D(double["net_return"]) > D(triple["net_return"])
