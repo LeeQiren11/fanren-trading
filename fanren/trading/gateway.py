@@ -42,6 +42,8 @@ class Gateway(Protocol):
     def submit(self, order: Intent) -> Report: ...
     def lookup(self, client: str) -> Report | None: ...
     def cancel(self, client: str) -> Report: ...
+    def subscribe(self) -> None: ...
+    def reports(self) -> tuple[Report, ...]: ...
 
 
 class OrderService:
@@ -52,6 +54,37 @@ class OrderService:
             raise ValueError("账户模式或路由不匹配")
         self.store, self.gateway = store, gateway
         self.scope = (venue, account)
+
+    @property
+    def gap_key(self):
+        return "gateway_gap:" + repr(self.scope)
+
+    def disconnect(self, now):
+        if not self.store.get(self.gap_key):
+            self.store.put(self.gap_key, dict(since=now.isoformat()))
+
+    def reconnect(self, now, expected):
+        """Subscribe before polling; remain frozen until independent balances match."""
+        self.disconnect(now)
+        self.gateway.subscribe()
+        reports = self.gateway.reports()
+        clients = {r[0] for r in self.store.db.execute(
+            "SELECT client FROM gateway_orders WHERE venue=? AND account=?", self.scope)}
+        if clients != {report.client for report in reports}:
+            return False
+        for report in reports:
+            self.apply(report.client, report)
+        actual = self.account_state()
+        orders = {client: self.state(client) for client in clients}
+        if expected != dict(positions=actual["positions"], fees=actual["fees"], reserved=actual["reserved"],
+                            cash_change=actual["cash_change"], orders=orders):
+            return False
+        with self.store.tx():
+            gap = self.store.get(self.gap_key)
+            self.store.put("gateway_reconciliation:" + repr(self.scope),
+                           dict(since=gap["since"], at=now.isoformat(), clients=sorted(clients)))
+            self.store.put(self.gap_key, None)
+        return True
 
     def state(self, client):
         row = self.store.db.execute(
@@ -83,6 +116,8 @@ class OrderService:
             if previous and (previous != spec or self.store.get(terms_key, dict(unit="0",stop=None)) != terms):
                 raise ValueError("client ID reused with different terms")
             if not previous:
+                if self.store.get(self.gap_key):
+                    raise ValueError("账户等待断线核对")
                 if db.execute("SELECT 1 FROM gateway_orders WHERE venue=? AND account=? "
                               "AND status='unknown'", self.scope).fetchone():
                     raise ValueError("account has unresolved order")
@@ -111,10 +146,15 @@ class OrderService:
                 protected[symbol] = protected.get(symbol, 0) + signed
             if not cancelled:
                 frozen += (qty-filled)*D(terms.get("unit", "0"))
-        for (fee,) in self.store.db.execute("SELECT fee FROM gateway_fills WHERE venue=? AND account=?", self.scope):
+        cash_change = D(0)
+        for side, qty, price, fee in self.store.db.execute(
+                "SELECT o.side,f.qty,f.price,f.fee FROM gateway_fills f JOIN gateway_orders o "
+                "USING(venue,account,client) WHERE venue=? AND account=?", self.scope):
             fees += D(fee)
+            # The replay protocol uses a unit-multiplier cash instrument for external cash checks.
+            cash_change += (1 if side == "sell" else -1) * qty * D(price) - D(fee)
         return dict(positions=positions, local_stop_quantity={sym:min(abs(q), max(0, protected.get(sym,0) * (1 if q>0 else -1)))
-                    for sym,q in positions.items()}, fees=fees, reserved=frozen)
+                    for sym,q in positions.items()}, fees=fees, reserved=frozen, cash_change=cash_change)
 
     def recover(self, client):
         # Persist uncertainty before network IO, even if this process exits during lookup.
@@ -180,6 +220,15 @@ class ReplayGateway:
         self.orders = {}
         self.online = True
         self.lose_ack = False
+
+    def subscribe(self):
+        if not self.online:
+            raise ConnectionError("replay venue offline")
+
+    def reports(self):
+        if not self.online:
+            raise ConnectionError("replay venue offline")
+        return tuple(self.orders.values())
 
     def identity(self):
         return self.binding

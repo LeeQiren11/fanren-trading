@@ -65,8 +65,39 @@ def test_binding_and_residual_reservation():
     assert service.account_state()["reserved"] == 600000
     service.apply(order.client, Report(order.client, broker, (Execution("a", 4, D(600), D(40)),)))
     assert service.account_state() == dict(positions={"au2702":4}, local_stop_quantity={"au2702":4},
-                                           fees=D(40), reserved=D(360000))
+                                           fees=D(40), reserved=D(360000), cash_change=D(-2440))
     service.cancel(order.client)
     assert service.account_state()["reserved"] == 0
     venue.online = False
     assert service.state(order.client)["cancelled"] == 6
+
+
+def test_ten_minute_disconnect_recovers_external_fill_and_checks_cash(tmp_path):
+    from datetime import timedelta
+    from test_v15_restart import NOW
+    venue = ReplayGateway()
+    path = tmp_path / "broker.db"
+    store = Store(path)
+    svc = OrderService(store, venue, "test", "shadow")
+    holding = Intent("holding","XYZ","buy",1)
+    pending = Intent("limit","XYZ","buy",2,D(10))
+    for order in (holding, pending):
+        svc.submit(order)
+    venue.orders["holding"] = Report("holding","replay-holding",(Execution("first",1,D(10),D(1)),))
+    svc.apply("holding", venue.orders["holding"])
+    svc.disconnect(NOW)
+    venue.online = False
+    with pytest.raises(ValueError, match="断线"):
+        svc.submit(Intent("another","XYZ","buy",1))
+    venue.orders["limit"] = Report("limit","replay-limit",(Execution("second",1,D(9),D(1)),))
+    store.db.close()
+    svc = OrderService(Store(path), venue, "test", "shadow")
+    venue.online = True
+    statement = dict(positions={"XYZ":2}, fees=D(2), cash_change=D(-21), reserved=D(10), orders={
+        "holding":dict(broker="replay-holding",status="filled",filled=1,remaining=0,cancelled=0),
+        "limit":dict(broker="replay-limit",status="partial",filled=1,remaining=1,cancelled=0)})
+    now = NOW + timedelta(minutes=10)
+    assert not svc.reconnect(now, dict(statement, cash_change=D(0)))
+    assert svc.reconnect(now, statement)
+    assert svc.reconnect(now, statement)
+    assert svc.store.db.execute("SELECT count(*) FROM gateway_fills").fetchone() == (2,)
