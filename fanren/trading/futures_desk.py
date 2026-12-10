@@ -189,10 +189,14 @@ class FuturesDesk:
         pend = self.store.get(f"pending:{self.mid}", [])
         keep = []
         for o in pend:
-            if o['kind'] == 'open' and o['mode'] == 'paper' and not self.paper_allowed:
-                self._log(datetime.fromisoformat(o['after']), o['team'], o['setup'], o['symbol'],
-                          o['side'], '风控拒绝', 'paper', '执行前预检未通过', rep)
-                continue
+            if o['kind'] == 'open' and o['mode'] == 'paper':
+                from ..core.portfolio import active_halt
+                halt = active_halt(self.store.db, self.mid)
+                if halt or not self.paper_allowed:
+                    reason = f'持续熔断 {halt[0]}: {halt[1]}' if halt else '执行前预检未通过'
+                    self._log(datetime.fromisoformat(o['after']), o['team'], o['setup'], o['symbol'],
+                              o['side'], '风控拒绝', 'paper', reason, rep)
+                    continue
             bars = self._bars(o["symbol"], "1h", 50)
             after = datetime.fromisoformat(o["after"])
             new = [(i, b) for i, b in enumerate(bars) if b.ts > after]
