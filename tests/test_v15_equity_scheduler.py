@@ -45,3 +45,28 @@ def test_shadow_statement_through_scheduler(tmp_path, mid, symbol, lot, fees):
     # USD: 454*0.005 + round(4086*0.0000278 + 454*0.000166,2).
     expected = [("buy", qty, D(10), D(fees[0])), ("sell", qty, D("8.99") if mid=="hk" else D("9.00"), D(fees[1]))]
     assert reconcile_trade(store, decision, bars[-1].day, "fixed-equity-v1", expected)[1] == 1, fills
+
+
+def test_company_action_replay_and_half_day(tmp_path):
+    from fanren.core.matcher import Fill
+    from fanren.markets import load_market
+    from fanren.markets.base import Fees, Instrument
+    from fanren.trading.equity_desk import _account
+    store = Store(tmp_path / "actions.db")
+    us = load_market("us")
+    inst = Instrument("XYZ", "us", currency="USD")
+    tag = "trend_ma:XYZ"
+    ts = datetime(2026, 12, 7, 10, tzinfo=us.tz)
+    store.record_fill("us", Fill(inst, "buy", 10, D(100), Fees()), "shadow", tag, ts)
+    store.put("actions:us:XYZ", [
+        dict(day="2026-12-08", id="s", kind="split", value="2", source="fixture"),
+        dict(day="2026-12-09", id="d", kind="cash", value="0.25", source="fixture")])
+    acct, _ = _account(store, us, inst, tag, D(2000), date(2026,12,9))
+    assert acct.position(inst).qty == 20 and acct.position(inst).avg_price == D(50)
+    assert acct.cash == D(1005)
+    hk = load_market("hk")
+    hk.cfg["early_closes"] = {"2026-12-24":"12:00"}
+    hk.apply_calendar(2026, [date(2026,12,25)])
+    assert hk.is_open(datetime(2026,12,24,11,59,tzinfo=hk.tz))
+    assert not hk.is_open(datetime(2026,12,24,13,tzinfo=hk.tz))
+    assert hk.settlement_day(date(2026,12,24)) == date(2026,12,29)

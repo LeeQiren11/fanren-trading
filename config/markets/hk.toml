@@ -1,4 +1,5 @@
 # 港股插件配置（模拟口径，上线前按港交所和盈透当时收费核对）
+settlement_days = 2
 market_id = "hk"
 name = "港股"
 timezone = "Asia/Hong_Kong"

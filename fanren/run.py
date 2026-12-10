@@ -37,6 +37,8 @@ class Runner:
     # ---- calendars ---------------------------------------------------------------------------
     def apply_calendars(self) -> None:
         for m, p in self.plugins.items():
+            if m in ("cn_a", "hk", "us"):
+                p.cfg["early_closes"] = self.store.get(f"early_closes:{m}", {})
             for y in (date.today().year, date.today().year + 1):
                 days = self.store.get(f"holidays:{m}:{y}")
                 if days is not None:

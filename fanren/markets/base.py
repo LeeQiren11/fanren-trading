@@ -146,12 +146,27 @@ class MarketPlugin(ABC):
         """Sessions for one instrument; plugins with per-product hours override this."""
         return self.sessions()
 
+    def sessions_on(self, day, inst=None):
+        early = self.cfg.get("early_closes", {}).get(day.isoformat())
+        sessions = self.sessions_for(inst)
+        if early is None:
+            return sessions
+        close = time.fromisoformat(early)
+        return [Session(s.start, min(s.end, close)) for s in sessions if s.start < close]
+
+    def settlement_day(self, day):
+        for _ in range(self.cfg["settlement_days"]):
+            day += timedelta(days=1)
+            while not self.is_trading_day(day):
+                day += timedelta(days=1)
+        return day
+
     def is_open(self, at: datetime, inst: Optional[Instrument] = None) -> bool:
         """True inside a continuous-trading session. Sessions that cross midnight (night
         sessions) are written as start > end and belong to the trading day that follows."""
         local = at.astimezone(self.tz)
         t = local.time()
-        for s in self.sessions_for(inst):
+        for s in self.sessions_on(local.date(), inst):
             if s.start <= s.end:
                 if s.start <= t < s.end and self.is_trading_day(local.date()):
                     return True
