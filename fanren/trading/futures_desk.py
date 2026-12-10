@@ -18,9 +18,12 @@ Every decision (filled, skipped, rejected, and why) goes to the decision log the
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import re
 import tomllib
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -180,10 +183,23 @@ class FuturesDesk:
             rep.add(f"{product} 主力合约 {state.main or '无'} → {new.main}")
 
     # ---- 2. pending orders --------------------------------------------------------------------
+    def _client_id(self, order: dict) -> str:
+        # One action per strategy, account, instrument and signal cut; never use wall clock or queue index.
+        identity = [self.mid, *(order[k] for k in ('mode', 'tag', 'setup', 'symbol', 'kind', 'side')),
+                    datetime.fromisoformat(order['after']).astimezone(timezone.utc).isoformat()]
+        return hashlib.sha256(json.dumps(identity, separators=(',', ':')).encode()).hexdigest()
+
     def _queue(self, order: dict) -> None:
-        pend = self.store.get(f"pending:{self.mid}", [])
-        pend.append(order)
-        self.store.put(f"pending:{self.mid}", pend)
+        client_id = self._client_id(order)
+        with (nullcontext() if self.store.db.in_transaction else self.store.tx()):
+            key = f'intent:{self.mid}:{client_id}'
+            if self.store.get(key) is not None:
+                return
+            pend = self.store.get(f'pending:{self.mid}', [])
+            pend.append({**order, 'client_id': client_id})
+            self.store.put(key, {'client_id': client_id, 'signal_cut': order['after'],
+                                 'decision_id': order.get('decision_id')})
+            self.store.put(f'pending:{self.mid}', pend)
 
     def protection_gaps(self) -> list[dict]:
         """Rebuild paper quantities from fills; never infer protection from a position."""
@@ -244,8 +260,14 @@ class FuturesDesk:
                           f"{self.max_pending} 根内未成交", rep)
         self.store.put(f"pending:{self.mid}", keep)
 
+    def _volume_key(self, mode, tag, sym, ts):
+        return f'bar_volume:{self.mid}:{mode}:{tag}:{sym}:{ts.isoformat()}'
+
     def _execute(self, o: dict, b, mb: Bar, rep: CycleReport) -> bool:
         mode, tag, sym = o["mode"], o["tag"], o["symbol"]
+        volume_key = self._volume_key(mode, tag, sym, b.ts)
+        used = self.store.get(volume_key, 0)
+        available = max(0, mb.volume - used)
         inst = self.inst(sym)
         acct = self.account(mode, tag)
         pos = acct.position(inst)
@@ -256,16 +278,30 @@ class FuturesDesk:
                 self.store.db.execute("DELETE FROM kv WHERE k=?", (key,))
                 return True
             side = "sell" if pos.qty > 0 else "buy"
-            r = match_bar(self.plugin, Order(inst, side, abs(pos.qty), reduce_only=True), mb)
+            qty = min(abs(pos.qty), available)
+            r = match_bar(self.plugin, Order(inst, side, qty, reduce_only=True), mb)
             if isinstance(r, Reject):
                 return False
             acct.apply(r)
             self.store.record_fill(self.mid, r, mode, tag, ts=start, decision_id=o.get('decision_id'))
+            self.store.put(volume_key, used + r.qty)
+            remaining = abs(acct.position(inst).qty)
+            if remaining:
+                meta = self.store.get(key)
+                if meta:
+                    meta['protected_qty'] = remaining
+                    self.store.put(key, meta)
+                self._log(b.ts, o['team'], o['setup'], sym, o['side'], '部分平仓', mode,
+                          f'成交 {r.qty}，待平 {remaining}', rep)
+                return False
             self.store.db.execute("DELETE FROM kv WHERE k=?", (key,))
             self._log(b.ts, o["team"], o["setup"], sym, o["side"], "平仓", mode, o.get("why", ""), rep)
             return True
         # open
-        if pos.qty != 0:
+        already = int(o.get('filled_qty', 0))
+        meta = self.store.get(key) or {}
+        if (already and (pos.qty != already * o['side'] or meta.get('client_id') != o.get('client_id')
+                         or meta.get('trigger_reason'))) or (not already and pos.qty != 0):
             self._log(b.ts, o["team"], o["setup"], sym, o["side"], "跳过", mode, "已有持仓", rep)
             return True
         ref = d(o["ref"])
@@ -274,6 +310,8 @@ class FuturesDesk:
         eq = acct.equity({sym: b.open})
         per = abs(ref - stop) * inst.multiplier
         qty = int(eq * self.risk_per_trade * Decimal(str(o.get("size", 1.0))) / per) if per > 0 else 0
+        target = o.setdefault('target_qty', qty)
+        qty = target - already
         if qty < 1:
             self._log(b.ts, o["team"], o["setup"], sym, o["side"], "跳过", mode,
                       f"一手的止损亏损 {per:.0f} 超过权益的 {self.risk_per_trade:.1%}", rep)
@@ -285,7 +323,7 @@ class FuturesDesk:
             if not dec.ok:
                 self._log(b.ts, o["team"], o["setup"], sym, o["side"], "风控拒绝", mode, "；".join(dec.reasons), rep)
                 return True
-        r = match_bar(self.plugin, order, mb)
+        r = match_bar(self.plugin, Order(inst, order.side, min(qty, available), limit, tag=o['setup']), mb)
         if isinstance(r, Reject):
             self._log(b.ts, o["team"], o["setup"], sym, o["side"], "未成交", mode, r.reason, rep)
             return False
@@ -295,11 +333,14 @@ class FuturesDesk:
             self._log(b.ts, o["team"], o["setup"], sym, o["side"], "账本拒绝", mode, str(e), rep)
             return True
         self.store.record_fill(self.mid, r, mode, tag, ts=start, decision_id=o.get('decision_id'))
-        self.store.put(key, {"decision_id": o.get('decision_id'), "protected_qty": r.qty, "symbol": sym, "mode": mode, "tag": tag, "side": o["side"], "stop": str(stop),
+        self.store.put(volume_key, used + r.qty)
+        o['filled_qty'] = already + r.qty
+        self.store.put(key, {"decision_id": o.get('decision_id'), 'client_id': o.get('client_id'), "protected_qty": o['filled_qty'], "symbol": sym, "mode": mode, "tag": tag, "side": o["side"], "stop": str(stop),
                              "take": o.get("take"), "setup": o["setup"], "team": o["team"],
-                             "opened": b.ts.isoformat(), "checked": o["after"], "entry": str(r.price)})
-        self._log(b.ts, o["team"], o["setup"], sym, o["side"], f"开仓 {qty} 手 @ {r.price}", mode, o.get("why", ""), rep)
-        return True
+                             "opened": meta.get('opened', b.ts.isoformat()), "checked": meta.get('checked', o['after']),
+                             "entry": str(acct.position(inst).avg_price)})
+        self._log(b.ts, o["team"], o["setup"], sym, o["side"], f"开仓 {r.qty} 手 @ {r.price}", mode, o.get("why", ""), rep)
+        return o['filled_qty'] == target
 
     def _day_state(self) -> DayState:
         r = self.store.db.execute("SELECT equity FROM equity WHERE market=? ORDER BY day DESC LIMIT 1",
@@ -340,7 +381,9 @@ class FuturesDesk:
                     self._log(b.ts, m['team'], m['setup'], m['symbol'], m['side'], why+'触发', m['mode'], '等待可成交行情', rep)
                 quote = Bar(b.open, b.high, b.low, b.close, previous, volume=b.volume)
                 executable = match_bar(self.plugin, Order(inst, side, abs(pos.qty), reduce_only=True), quote)
-                if isinstance(executable, Reject) or b.volume < abs(pos.qty):
+                volume_key = self._volume_key(m['mode'], m['tag'], m['symbol'], b.ts)
+                used = self.store.get(volume_key, 0)
+                if isinstance(executable, Reject) or b.volume - used < abs(pos.qty):
                     m['checked'] = b.ts.isoformat()
                     continue
                 lim = self.plugin.price_limits(inst, previous)
@@ -351,6 +394,7 @@ class FuturesDesk:
                     continue
                 fill = Fill(inst, side, abs(pos.qty), px, self.plugin.fees(inst, side, abs(pos.qty), px))
                 acct.apply(fill)
+                self.store.put(volume_key, used + fill.qty)
                 self.store.record_fill(self.mid, fill, m["mode"], m["tag"], ts=b.ts, decision_id=m.get('decision_id'))
                 self.store.db.execute("DELETE FROM kv WHERE k=?", (key,))
                 self._log(b.ts, m["team"], m["setup"], m["symbol"], m["side"], why, m["mode"], f"@ {px}", rep)

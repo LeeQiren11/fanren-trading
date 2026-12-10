@@ -30,6 +30,44 @@ def seed(store):
                             kind='open', side=1, ref='600', stop='596', after=(NOW-timedelta(hours=1)).isoformat()))
 
 
+def test_same_intent_not_enqueued_after_restart_or_fill(tmp_path):
+    path = tmp_path / 'intent.sqlite'
+    s = Store(path)
+    seed(s)
+    original, = s.get('pending:futures_cn')
+    s.db.close()
+    s = Store(path)
+    seed(s)
+    assert s.get('pending:futures_cn') == [original]
+    desk(s).cycle(NOW)
+    seed(s)
+    assert not s.get('pending:futures_cn')
+    assert len(s.load_fills('futures_cn', 'shadow')) == 1
+    assert s.get('intent:futures_cn:' + original['client_id'])['signal_cut'] == original['after']
+
+
+def test_partial_open_close_reloads_remaining_and_protection(tmp_path):
+    path = tmp_path / 'partial.sqlite'
+    s = Store(path)
+    seed(s)
+    history = []
+    for i, (side, protected) in enumerate([('buy', 1), ('buy', 2), ('sell', 1), ('sell', 0)]):
+        d = desk(s)
+        now = NOW + timedelta(hours=i)
+        history.append(IBar(SYMBOL, now, *(Decimal(n) for n in ('600','601','599','600')), 1))
+        d.feed.signal_1h = d.feed.contract_1h = lambda _: history
+        if i == 2:
+            d._queue(d._close_order(s.get(KEY), now-timedelta(hours=1)))
+        d.cycle(now)
+        d.cycle(now)
+        fills = s.load_fills('futures_cn', 'shadow')
+        assert len(fills) == i+1 and fills[-1][2:4] == (side, 1)
+        assert (s.get(KEY) or {}).get('protected_qty', 0) == protected
+        assert bool(s.get('pending:futures_cn')) == (i % 2 == 0)
+        s.db.close()
+        s = Store(path)
+
+
 def test_restart_after_fill(tmp_path):
     path = tmp_path / 'journal.sqlite'
     store = Store(path)
