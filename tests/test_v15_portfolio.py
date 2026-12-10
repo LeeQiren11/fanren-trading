@@ -101,3 +101,24 @@ def test_runner_reads_two_account_cut_and_never_auto_resumes(tmp_path):
     fresh = Store()
     freeze_open(fresh,DAY,CUT,ROWS)
     assert not assess(fresh,DAY,CUT,balanced,RiskLimits())
+
+
+def test_pending_orders_compete_for_shared_limits_and_rate(tmp_path):
+    from datetime import timedelta
+    from fanren.core.reservations import reserve
+    from test_v15_restart import desk, NOW, SYMBOL
+    s = Store(tmp_path/"limits.sqlite")
+    d = desk(s)
+    d.cfg["futures"].update(max_leverage="1.5", orders_per_hour=1, orders_per_day=3)
+    d.limits = replace(d.limits, max_drawdown=D("0.1"), trade_risk=D("0.2"), futures_name_margin=D(1))
+    order = dict(mode="paper", tag="desk", symbol=SYMBOL, kind="open", side=1, after=NOW.isoformat(),
+                 team="t", setup="s", ref="600", stop="596", size=1)
+    with s.tx():
+        assert reserve(d, order, []) is None
+        assert order["target_qty"] == 2
+        second = dict(order, after=(NOW+timedelta(minutes=1)).isoformat())
+        assert "频率" in reserve(d, second, [order])
+        d.cfg["futures"]["orders_per_hour"] = 3
+        d.cfg["futures"]["max_leverage"] = "0.75"
+        assert "杠杆" in reserve(d, second, [order])
+        assert reserve(d, second, []) is None
