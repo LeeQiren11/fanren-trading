@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from ..store import Store
-from . import snapshot
+from . import queries, snapshot
 
 PAGE = (Path(__file__).parent / "page.html").read_bytes()
 
@@ -55,6 +55,19 @@ def make_handler(cache: _Cache):
                 self._send(PAGE, "text/html; charset=utf-8")
             elif path == "/api/snapshot":
                 self._send(cache.get(), "application/json; charset=utf-8", gz=True)
+            elif path == "/api/health/markets":
+                self._send(snapshot.to_json(queries.market_health(cache.store)), "application/json; charset=utf-8")
+            elif path == "/api/reconciliation":
+                self._send(snapshot.to_json(queries.reconciliations(cache.store)), "application/json; charset=utf-8")
+            elif path.startswith("/api/decisions/"):
+                raw = path.removeprefix("/api/decisions/")
+                result = None
+                if raw.isascii() and raw.isdigit() and len(raw) <= 19 and int(raw) < 2**63:
+                    result = queries.decision(cache.store, int(raw))
+                if result is None:
+                    self.send_error(404)
+                else:
+                    self._send(snapshot.to_json(result), "application/json; charset=utf-8")
             elif path == "/healthz":
                 self._send(b"ok", "text/plain")
             else:

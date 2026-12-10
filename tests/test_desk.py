@@ -55,3 +55,22 @@ def test_server_refuses_public_bind():
     import pytest
     with pytest.raises(SystemExit):
         serve(Store(), host="0.0.0.0")
+
+
+def test_read_only_trace_routes():
+    store = Store()
+    decision = store.log_decision(NOW, "futures_cn", "team", "setup", "au2702", 1, "entry", "shadow", "")
+    srv = serve(store, port=0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_port}/api/"
+    try:
+        def get(path):
+            with urllib.request.urlopen(base + path) as response:
+                return json.load(response)
+        trace = get(f"decisions/{decision}")
+        assert trace["decision"]["id"] == decision and trace["fills"] == []
+        assert get("reconciliation") == []
+        assert get("health/markets")["futures_cn"]["preflight"] is None
+    finally:
+        srv.shutdown()
+        srv.server_close()

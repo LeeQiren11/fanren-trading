@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS decision_fills (
   fill_id INTEGER PRIMARY KEY REFERENCES fills(id), decision_id INTEGER NOT NULL REFERENCES decisions(id)
 );
 CREATE INDEX IF NOT EXISTS by_trade_decision ON decision_fills(decision_id);
+CREATE TABLE IF NOT EXISTS trade_reconciliation(id INTEGER PRIMARY KEY, decision_id INTEGER NOT NULL, trading_day TEXT NOT NULL, source TEXT NOT NULL, expected TEXT NOT NULL, actual TEXT NOT NULL, matched INTEGER NOT NULL, UNIQUE(decision_id,trading_day,source,expected,actual));
 CREATE TABLE IF NOT EXISTS kv (
   k TEXT PRIMARY KEY, v TEXT NOT NULL, updated TEXT NOT NULL
 );

@@ -17,7 +17,6 @@ def reconcile_trade(store, decision_id, trading_day, source, expected):
             raise ValueError('invalid statement row')
         return side, qty, price, fees
     with store.tx() as db:
-        db.execute('CREATE TABLE IF NOT EXISTS trade_reconciliation(id INTEGER PRIMARY KEY, decision_id INTEGER NOT NULL, trading_day TEXT NOT NULL, source TEXT NOT NULL, expected TEXT NOT NULL, actual TEXT NOT NULL, matched INTEGER NOT NULL, UNIQUE(decision_id,trading_day,source,expected,actual))')
         if not db.execute('SELECT 1 FROM decisions WHERE id=?',(decision_id,)).fetchone():
             raise ValueError('unknown decision')
         actual = [normalize(row) for row in db.execute('SELECT side,qty,price,fees FROM decision_fills JOIN fills ON fills.id=fill_id WHERE decision_id=? ORDER BY fill_id',(decision_id,))]

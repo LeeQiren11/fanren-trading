@@ -1,0 +1,43 @@
+"""Operator queries for the local read-only trading desk."""
+from datetime import datetime, timezone
+
+from ..core.portfolio import active_halt
+from ..markets import DESKS, load_market
+
+
+def records(cursor):
+    names = [col[0] for col in cursor.description]
+    return [dict(zip(names, row)) for row in cursor]
+
+
+def reconciliations(store, decision_id=None):
+    query = "SELECT * FROM trade_reconciliation"
+    args = ()
+    if decision_id is not None:
+        query += " WHERE decision_id=?"
+        args = (decision_id,)
+    return records(store.db.execute(query + " ORDER BY id DESC LIMIT 100", args))
+
+
+def decision(store, number):
+    rows = records(store.db.execute("SELECT * FROM decisions WHERE id=?", (number,)))
+    if not rows:
+        return None
+    fills = records(store.db.execute(
+        "SELECT f.* FROM decision_fills d JOIN fills f ON f.id=d.fill_id "
+        "WHERE d.decision_id=? ORDER BY f.id", (number,)))
+    return dict(decision=rows[0], fills=fills, reconciliation=reconciliations(store, number))
+
+
+def market_health(store, now=None):
+    now = now or datetime.now(timezone.utc)
+    markets = {}
+    for group in DESKS.values():
+        for mid in group:
+            day = now.astimezone(load_market(mid).tz).date()
+            halt = active_halt(store.db, mid)
+            markets[mid] = dict(preflight=store.job_status(mid + ".preflight", day),
+                                day=day.isoformat(), halt=dict(scope=halt[0], reason=halt[1]) if halt else None,
+                                cycle=store.get("cycle:" + mid), feed=store.get("feed_health:" + mid),
+                                protection_gaps=store.get("protection_gaps:" + mid))
+    return markets

@@ -121,7 +121,8 @@ function marketBlock(m){
 const MODE={paper:"模拟盘",shadow:"影子"};
 function futBlock(m){
   const f=m.futures; if(!f)return "";
-  const pos=f.positions.length?`<table><tr><th>合约</th><th>方向</th><th>招式</th><th>开仓价</th><th>止损</th></tr>${f.positions.map(p=>`<tr><td>${esc(p.symbol)}</td><td class="${p.side==1?"up":"down"}">${p.side==1?"多":"空"}</td><td>${esc(p.setup)}</td><td>${esc(p.entry)}</td><td>${esc(p.stop)}</td></tr>`).join("")}</table>`:`<div class="empty">模拟盘暂无持仓（招式过关并影子观察 7 天后才会下单）</div>`;
+  const pos=f.positions.length?`<table><tr><th>合约</th><th>方向</th><th>招式</th><th>净仓</th><th>保护量</th><th>开仓价</th><th>止损</th></tr>${f.positions.map(p=>`<tr><td>${esc(p.symbol)}</td><td class="${p.side==1?"up":"down"}">${p.side==1?"多":"空"}</td><td>${esc(p.setup)}</td><td>${esc(f.net_positions[p.symbol]??"待核")}</td><td>${esc(p.protected_qty??"待核")}</td><td>${esc(p.entry)}</td><td>${esc(p.stop)}</td></tr>`).join("")}</table>`:`<div class="empty">模拟盘暂无持仓（招式过关并影子观察 7 天后才会下单）</div>`;
+  const orders=(f.orders||[]).map(o=>`<tr><td>${esc(o.client_id||"待核")}</td><td>${esc(o.tag)}</td><td>${esc(o.symbol)}</td><td>${esc(o.kind==="close"?"平仓":"开仓")}</td><td>${esc(o.filled_qty??0)}</td><td>${esc(o.target_qty==null?"待定":o.target_qty-(o.filled_qty||0))}</td></tr>`).join("");
   const mains=Object.entries(f.mains||{}).map(([k,v])=>`${esc(k)} → ${esc(v)}`).join("　")||"—";
   const cyc=f.cycle&&f.cycle.at?`<span class="pill ${f.cycle.status==="ok"?"ok":"failed"}">${f.cycle.status==="ok"?"正常":"出错"}</span> <span class="sub">${esc(String(f.cycle.at).slice(5,16).replace("T"," "))} UTC</span>`:`<span class="pill">还没跑过</span>`;
   const dec=f.decisions.length?`<table><tr><th>时间</th><th>团队</th><th>招式</th><th>合约</th><th>动作</th><th>账户</th><th>原因</th></tr>${f.decisions.map(x=>`<tr><td>${esc(String(x.ts).slice(5,16).replace("T"," "))}</td><td>${esc(x.team)}</td><td>${esc(x.setup)}</td><td>${esc(x.symbol)} <span class="${x.side==1?"up":"down"}">${x.side==1?"多":"空"}</span></td><td>${esc(x.action)}</td><td class="sub">${esc(MODE[x.mode]||x.mode)}</td><td class="sub">${esc(x.reason)}</td></tr>`).join("")}</table>`:`<div class="empty">还没有决策记录</div>`;
@@ -132,7 +133,7 @@ function futBlock(m){
     <div class="card"><h3>持仓与保证金</h3>
       <div class="sub">实时权益 <b>${money(f.equity_now,m.currency)}</b>　保证金 <b>${money(f.margin,m.currency)}</b>　挂单 ${esc(f.pending)}　影子持仓 ${esc(f.shadow_positions)}</div>
       <div class="sub">主力合约：${mains}　金银比：<b>${f.gold_silver??"—"}</b></div>
-      <div class="sub" style="margin-bottom:8px">最近一次整点检查：${cyc}</div>${pos}</div>
+      <div class="sub" style="margin-bottom:8px">最近一次整点检查：${cyc}</div>${pos}${orders?`<h3>在途模拟委托</h3><table><tr><th>客户端号</th><th>账户</th><th>合约</th><th>动作</th><th>已成</th><th>余量</th></tr>${orders}</table>`:""}</div>
     <div class="card"><h3>影子成绩（每个招式自己的账户）</h3>${sb}</div>
   </div>
   <div class="row"><div class="card"><h3>论点账本（只记录，不改出场）</h3>

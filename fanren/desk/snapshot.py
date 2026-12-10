@@ -60,6 +60,8 @@ def _futures(store: Store, mid: str) -> dict:
         "positions": [m for m in metas if m.get("mode") == "paper"],
         "shadow_positions": len([m for m in metas if m.get("mode") == "shadow"]),
         "mains": rolls, "cycle": {k: cyc.get(k) for k in ("at", "status", "detail")},
+        "orders": store.get(f"pending:{mid}", []),
+        "net_positions": eq_now.get("positions", {}),
         "pending": len(store.get(f"pending:{mid}", [])),
         "decisions": [dict(zip(("ts", "team", "setup", "symbol", "side", "action", "mode", "reason"), r)) for r in dec],
         "shadow_board": sorted(board, key=lambda x: -x["pnl"])[:10],
