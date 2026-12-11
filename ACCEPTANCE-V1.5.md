@@ -22,7 +22,7 @@
 |T12 策略与市场|fanren/research、fanren/trading/equity_desk.py、fanren/trading/futures_desk.py、fanren/markets|tests/test_research.py tests/test_futures_desk.py tests/test_v15_equity_scheduler.py tests/test_v15_scheduler_trace.py|五插件调度样本均开平仓并与独立费用和流水核对；另验 HK 半日收市、US 拆股分红、有效影子会话和三档成本样本外报告|历史成分及退市覆盖、按日期生效的完整市场资料、研究策略样本外独立复核与四周连续运行|
 |T13 暂停恢复|fanren/operator.py、fanren/alerts.py|tests/test_v15_operator.py tests/test_v15_alerts.py|人工暂停经重启拦旧队列，恢复需独立凭据，授权解除全局保留市场熔断，存档操作回执|目标机凭据、真实接收端、复核外部保护与账户余额|
 |T14 离线保护|fanren/trading/gateway.py、fanren/diagnostics.py|tests/test_v15_gateway.py tests/test_v15_maintenance.py|模式／路由错配零发送，诊断输出排除账户字段。离线两小时官方原生保护尚未验证|确定账户、官方仿真实例、订单能力和保护回单|
-|T15 迁移回退|fanren/maintenance.py、fanren/run.py、deploy/workbuddy_prompt.md|tests/test_v15_maintenance.py|重复迁移、异目录恢复、单库第二引擎拒绝启动；另以真实 main 生成旧库，候选迁移两次后与配对的 main 备份回退逐项比对一致|Ubuntu 24.04 目标机安装、生产备份后的外部补报及切换演练|
+|T15 迁移回退|fanren/maintenance.py、fanren/run.py、deploy/workbuddy_prompt.md|tests/test_v15_maintenance.py|重复迁移、异目录恢复、单库第二引擎拒绝启动；另以真实 main 生成旧库，候选迁移两次后与配对的 main 备份回退逐项比对一致|生产备份后的外部补报及切换演练；目标机安装见下方现场记录|
 
 ## 订单与账本复跑
 
@@ -45,4 +45,10 @@ python -m pytest -q tests/test_v15_scheduler_trace.py::test_comex_delivery_month
 
 main 旧库迁移与回退演练使用一条 2 手黄金成交、止损 596、一个未完成平仓委托。旧程序重读两次迁移副本及异目录恢复的旧版备份，成交流水、保护、在途单及现金 2,999,980 元一致。
 
-四周持续运行、官方券商回单、实盘表现均未取得。目标服务器 SSH 22 端口在认证之前返回 `Connection refused`，未部署。操作说明见 deploy/workbuddy_prompt.md。
+### Ubuntu 目标机模拟盘
+
+根据项目方提供的实例控制台复验记录，目标机为 Ubuntu 24.04.4 LTS，部署版本为 `6f8d8be7f8b42b1078039ca4ce11adbcf756ce5e`。安装阶段 179 passed（341.12 秒），复验阶段 179 passed（348.39 秒）。交易台、交易引擎、设置、告警、研判五个服务均为 active、enabled，备份定时器处于等待状态。本机 /healthz、/neon、/biz 均返回 HTTP 200，交易台和设置页仅监听回环地址。
+
+从 57a54eb 升级时在途委托为零。实例端已将一致性备份恢复至独立目录并执行两次迁移，升级后核对保留原有 6 笔成交，SQLite 完整性检查为 ok。备份路径由项目方留存于实例。现场曾隔离测试进程与运行账户的 AI 配置，修正服务账户的源码读取权限，并跳过安装脚本重复配置 UFW 的步骤。现场报告确认 SSH 来源拒绝规则逐行一致。
+
+本次实例证据由项目方提供。四周运行、官方券商回单及实盘表现均未取得。

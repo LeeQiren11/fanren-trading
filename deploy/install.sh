@@ -165,8 +165,16 @@ systemctl enable fanren-council.service fanren-alerts.service fanren-desk.servic
 systemctl restart fanren-council.service fanren-alerts.service fanren-desk.service fanren-runner.service fanren-settings.service
 
 say "防火墙：只放行 SSH"
-ufw allow OpenSSH >/dev/null
-ufw --force enable >/dev/null
+ufw_status=$(LC_ALL=C ufw status)
+if [[ "$ufw_status" == "Status: active"* ]]; then
+  say "沿用当前启用的 UFW 规则"
+elif [[ "$ufw_status" == "Status: inactive" ]]; then
+  ufw allow OpenSSH >/dev/null
+  ufw --force enable >/dev/null
+else
+  echo "无法识别 UFW 状态，停止配置防火墙" >&2
+  exit 1
+fi
 
 say "检查交易台"
 for i in 1 2 3 4 5 6 7 8 9 10; do
