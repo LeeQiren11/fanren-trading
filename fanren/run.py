@@ -78,8 +78,13 @@ class Runner:
         if members := self.cfg.get("portfolio", {}).get("accounts"):
             from .core.valuation import refresh
             from .core.risk import RiskLimits
-            refresh(self.store, self.data_dir / "portfolio-marks.json", members, now,
-                    self.cfg["futures"].get("valuation_max_age_seconds"), RiskLimits.load())
+            try:
+                limits = RiskLimits.load()
+            except (OSError, ValueError, ArithmeticError, TypeError, KeyError) as exc:
+                self.store.put("portfolio_assessment", dict(valid=False, cut=now.isoformat(), error=type(exc).__name__))
+            else:
+                refresh(self.store, self.data_dir / "portfolio-marks.json", members, now,
+                        self.cfg["futures"].get("valuation_max_age_seconds"), limits)
         for m in FUTURES:
             key = f"cycle:{m}"
             last = self.store.get(key, {})

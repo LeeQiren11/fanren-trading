@@ -126,7 +126,12 @@ class FuturesDesk:
         self.risk_per_trade = d(fut["risk_per_trade"])
         self.shadow_days = int(fut["shadow_days"])
         self.max_pending = int(fut["max_pending_bars"])
-        self.limits = limits or RiskLimits.load()
+        self.risk_error = None
+        try:
+            self.limits = limits or RiskLimits.load()
+        except (OSError, ValueError, ArithmeticError, TypeError, KeyError) as exc:
+            self.limits = None
+            self.risk_error = f"风控配置不可用：{type(exc).__name__}"
         Book(store)                    # makes sure the trials table exists
         # until the AI team is connected every paper proposal passes with this note
         self.reviewer = reviewer or (lambda proposal: (True, "AI 复核未接入，按规则放行", 1.0))
@@ -247,6 +252,8 @@ class FuturesDesk:
 
     def entry_blocker(self, now):
         from ..core.portfolio import active_halt, assessment_blocker
+        if self.risk_error:
+            return self.risk_error
         pause = self.store.get("operator_pause:global") or self.store.get("operator_pause:" + self.mid)
         if pause:
             return f"人工暂停 {pause['actor']}: {pause['reason']}"
@@ -273,6 +280,10 @@ class FuturesDesk:
                     and o['symbol'] not in self.feed.delivery_months.values()):
                 self._log(datetime.fromisoformat(o['after']), o['team'], o['setup'], o['symbol'],
                           o['side'], '作废', o['mode'], '缺少已选择的交割月份', rep)
+                continue
+            if o['kind'] == 'open' and self.risk_error:
+                self._log(datetime.fromisoformat(o['after']), o['team'], o['setup'], o['symbol'],
+                          o['side'], '风控拒绝', o['mode'], self.risk_error, rep)
                 continue
             if o['kind'] == 'open' and o['mode'] == 'paper':
                 reason = self.entry_blocker(now or datetime.now(timezone.utc))
@@ -620,6 +631,9 @@ class FuturesDesk:
                         continue
                     if self.mid == "comex" and self.comex_flat_window(today, p):
                         self._log(bars[i].ts, team, full, sym, e.side, "跳过", mode, "换月窗口不开新仓", rep)
+                        continue
+                    if self.risk_error:
+                        self._log(bars[i].ts, team, full, sym, e.side, "风控拒绝", mode, self.risk_error, rep)
                         continue
                     if paper and (blocker := self.entry_blocker(now)):
                         self._log(bars[i].ts, team, full, sym, e.side, "跳过", mode, blocker, rep)
