@@ -102,10 +102,18 @@ class Runner:
         p = self.plugins[m]
 
         def fresh(plugin, day):
-            r = self.store.db.execute("SELECT MAX(ts) FROM ibars WHERE market=? AND period='1h'", (m,)).fetchone()
-            have = datetime.fromisoformat(r[0]) if r and r[0] else None
-            ok = have is not None and datetime.now(timezone.utc) - have < timedelta(days=4)
-            return preflight.CheckResult("data_fresh", ok, f"最新小时线 {have}")
+            clock = time(8, 40) if m == "futures_cn" else time(8)
+            cut = datetime.combine(day, clock, plugin.tz).astimezone(timezone.utc)
+            previous = plugin.prev_trading_day(day)
+            missing = []
+            for product in self.cfg[m]["products"]:
+                row = self.store.db.execute(
+                    "SELECT max(ts) FROM ibars WHERE market=? AND symbol=? AND period='1h' AND ts<=?",
+                    (m, product+".c", cut.isoformat())).fetchone()
+                if not row[0] or datetime.fromisoformat(row[0]).astimezone(plugin.tz).date() < previous:
+                    missing.append(product)
+            return preflight.CheckResult("data_fresh", not missing, "缺前交易日行情：" + ",".join(missing)
+                                         if missing else "各品种行情覆盖前交易日")
 
         def run(day: date) -> str:
             rep = preflight.run(p, day, [preflight.holidays_covered, fresh, preflight.disk_free(self.data_dir, 2.0)])

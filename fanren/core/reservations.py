@@ -32,6 +32,8 @@ def reserve(desk, order, pending):
     if equity <= 0 or distance <= 0:
         return "净值或止损方向不合法"
     qty = int(equity * desk.risk_per_trade * Decimal(str(order.get("size", 1))) / (distance*inst.multiplier))
+    worst_loss_per_lot = abs(worst-stop) * inst.multiplier
+    qty = min(qty, int(equity * desk.limits.trade_risk / worst_loss_per_lot))
     check = check_order(desk.limits, DayState(), account, Order(inst, "buy" if side==1 else "sell", qty),
                         worst, marks, stop)
     if not check.ok:

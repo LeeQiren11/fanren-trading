@@ -212,7 +212,7 @@ class FuturesDesk:
                     datetime.fromisoformat(order['after']).astimezone(timezone.utc).isoformat()]
         return hashlib.sha256(json.dumps(identity, separators=(',', ':')).encode()).hexdigest()
 
-    def _queue(self, order: dict) -> None:
+    def _queue(self, order: dict, now: datetime | None = None) -> None:
         client_id = self._client_id(order)
         with (nullcontext() if self.store.db.in_transaction else self.store.tx()):
             key = f'intent:{self.mid}:{client_id}'
@@ -221,7 +221,7 @@ class FuturesDesk:
             pend = self.store.get(f'pending:{self.mid}', [])
             if self.require_portfolio and order["mode"] == "paper" and order["kind"] == "open":
                 from ..core.reservations import reserve
-                reason = self.entry_blocker(datetime.fromisoformat(order["after"])) or reserve(self, order, pend)
+                reason = self.entry_blocker(now or datetime.fromisoformat(order["after"])) or reserve(self, order, pend)
                 if reason:
                     self.store.log_decision(datetime.fromisoformat(order["after"]), self.mid, order["team"],
                                             order["setup"], order["symbol"], order["side"], "风控拒绝", "paper", reason)
@@ -549,7 +549,7 @@ class FuturesDesk:
                                  "side": m["side"], "after": new_last[-1].ts.isoformat(), "ref": str(ref),
                                  "stop": str(round_price(ref * ratio, self.inst(main).tick)), "take": None,
                                  "setup": m["setup"], "team": m["team"], "why": f"换月自 {m['symbol']}",
-                                 "roll_from": m['symbol'], "decision_id": m.get('decision_id')})
+                                 "roll_from": m['symbol'], "decision_id": m.get('decision_id')}, now)
                 rep.add(f"{m['symbol']} 换月 → {main}")
 
     def _close_order(self, m: dict, after: datetime) -> dict:
@@ -671,7 +671,7 @@ class FuturesDesk:
                                         team=team, strategy_version=hashlib.sha256(Path(fn.__code__.co_filename).read_bytes()).hexdigest(),
                                         pending=len(pend), protections=len(metas))
                         enqueue(self.store, order["decision_id"], evidence, bars[i].ts, bars[i].ts + timedelta(hours=1))
-                        self._queue(order)
+                        self._queue(order, now)
                         self.store.put(mark, last_ts)
                     pend.append(order)
                     rep.add(f'{full} {sym} 进场信号（{note}）')
