@@ -74,3 +74,14 @@ def test_read_only_trace_routes():
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_global_pause_and_end_of_day_mismatch_visible_to_operator():
+    from fanren.desk.queries import reconciliations
+    store = Store()
+    store.put("operator_pause:global", dict(actor="oncall", reason="账差"))
+    store.put("day_statement:futures_cn:paper:desk:2026-12-09", dict(market="futures_cn", matched=False))
+    snap = snapshot.build(store, NOW)
+    cn = next(m for d in snap["desks"] for m in d["markets"] if m["id"]=="futures_cn")
+    assert cn["health"]["pause"] == {"actor":"oncall","reason":"账差"}
+    assert reconciliations(store) == [dict(kind="daily",market="futures_cn",matched=False)]

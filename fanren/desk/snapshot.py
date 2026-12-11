@@ -73,6 +73,8 @@ def _futures(store: Store, mid: str) -> dict:
 
 def build(store: Store, now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
+    from .queries import market_health
+    health = market_health(store, now)
     book = Book(store)
     desks = []
     totals: dict[str, list[float]] = {}   # currency -> [now, prev]; never add CNY to USD
@@ -98,6 +100,7 @@ def build(store: Store, now: datetime | None = None) -> dict:
                 "open": p.is_open(now), "trading_day": p.is_trading_day(local.date()),
                 "local_time": local.strftime("%m-%d %H:%M"), "tz": p.cfg["timezone"],
                 "equity": last, "day_change": None if last is None or prev is None else last / prev - 1,
+                "health": health[mid],
                 "feed_health": store.get(f"feed_health:{mid}"),
                 "protection_gaps": store.get(f"protection_gaps:{mid}"),
                 "curve": eq,
