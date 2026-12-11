@@ -2,9 +2,9 @@
 
 ## 版本与环境
 
-2026-12-11 在 Debian 13、Python 3.12.14、pytest 9.2.0 上核验。main 起点为 `3902147a351d93417d6e32eaac81bc9c74f35ca9`，在独立工作树运行 `python -m pytest -q` 得到 **107 passed in 5.95s**，0 失败、0 跳过。审查基线 `57a54eb9cb3b835b89ccdc2dcfd08d0e1a76f360` 之后，main 经 PR #6 纳入成交与队列原子提交和预检修复。交接提交 `6767166197ee4fa5da1da16e6c2a266e310ad7ed` 已在 main 历史中。续接同任务远端分支 `c3809e80ed784bc8efb38410be65ac794b6008ea`，整合 PR #5 的 `6a146c5ccb540bd1aa30dd93e52970915e222b42`，将论点建表移出成交事务。
+2026-12-11 在 Debian 13、Python 3.12.14、SQLite 3.53.1、pytest 9.2.0 上核验。main 起点为 `3902147a351d93417d6e32eaac81bc9c74f35ca9`，在独立工作树运行 `python -m pytest -q` 得到 **107 passed in 5.95s**，0 失败、0 跳过。审查基线 `57a54eb9cb3b835b89ccdc2dcfd08d0e1a76f360` 之后，main 经 PR #6 纳入成交与队列原子提交和预检修复。交接提交 `6767166197ee4fa5da1da16e6c2a266e310ad7ed` 已在 main 历史中。续接同任务远端分支 `c3809e80ed784bc8efb38410be65ac794b6008ea`，整合 PR #5 的 `6a146c5ccb540bd1aa30dd93e52970915e222b42`，将论点建表移出成交事务。
 
-候选代码 `a154f5cae60a32cdaf1082673ec8e421e89d5851`。独立检出、新建 venv 安装 `python -m pip install -e '.[dev]'` 后，执行 `python -m pytest -q`，实得 **176 passed in 175.78s**，0 失败、0 跳过。下表“命令”栏为仓库根目录执行 `python -m pytest -q` 的参数。预期流水为固定本地样本，账户全部隔离。复核人待负责人指定。
+候选代码 `09214573bbce21fe84b31a573bc8ba5f28b33243`。独立检出、新建 venv 安装 `python -m pip install -e '.[dev]'` 后，执行 `python -m pytest -q`，实得 **179 passed in 179.59s (0:02:59)**，0 失败、0 跳过。下表“命令”栏为仓库根目录执行 `python -m pytest -q` 的参数。预期流水为固定本地样本，账户全部隔离。复核人待负责人指定。
 
 | 手册条款 | 实现文件 | 测试命令 | 实际结果 | 剩余依赖 |
 |---|---|---|---|---|
@@ -13,7 +13,7 @@
 |T3 部分成交|fanren/trading/gateway.py、fanren/trading/futures_desk.py|tests/test_v15_gateway.py tests/test_v15_restart.py|十手成四撤六，本地保护量四，预留由 60 万降到 36 万，撤余单后为零；国内队列分两次成交并重建保护|网关的单位乘数现金样本与期货模拟账分别验收，原生保护需回单|
 |T4 重复乱序|fanren/trading/gateway.py|tests/test_v15_gateway.py|不同执行号乱序重播，累计四手、两条唯一执行，冲突执行编号触发拒绝|实际网关执行号作用域|
 |T5 撤成竞态|fanren/trading/gateway.py|tests/test_v15_gateway.py|交换成交与撤单回报顺序，均为已成四、已撤六，费用 40|官方撤单终态与交易日切换样本|
-|T6 行情中断|fanren/trading/futures_desk.py、fanren/alerts.py、fanren/core/valuation.py|tests/test_v15_feed_outage.py tests/test_v15_contract_feed.py tests/test_v15_alerts.py tests/test_v15_portfolio.py|信号源故障拦截旧开仓，具体合约行情尚在时可退出；过期估值或缺项阻断准入；本地告警重启后按回执去重|盘中连续三周期、细分时段容差、券商限频及值班人五分钟内送达需现场复验|
+|T6 行情中断|fanren/trading/futures_desk.py、fanren/alerts.py、fanren/core/valuation.py|tests/test_v15_feed_outage.py tests/test_v15_contract_feed.py tests/test_v15_alerts.py tests/test_v15_portfolio.py|信号源故障拦截旧开仓，具体合约行情尚在时可退出；风控配置不可读取时仍可调度原仓止损；过期估值或缺项阻断准入；本地告警重启后按回执去重|盘中连续三周期、细分时段容差、券商限频及值班人五分钟内送达需现场复验|
 |T7 冷启动|fanren/trading/futures_desk.py、fanren/store.py|tests/test_v15_crash_matrix.py tests/test_v15_cold_start.py tests/test_v15_scheduler_trace.py|开仓、队列平仓、止损共 18 个 SQL 写边界各退出 50 次，900 次均重开磁盘库，检查保护数量并重放两轮。矩阵内重复成交、无保护净仓、平仓后残留活动保护均为零。另验旧库五类保护异常及策略入口故障订单|矩阵使用预置委托；策略信号和换月分腿另有用例，未将两者计入 900 次|
 |T8 熔断|fanren/core/portfolio.py、fanren/core/valuation.py、fanren/operator.py、fanren/run.py|tests/test_v15_portfolio.py tests/test_v15_operator.py|两账户各折合 50 万，分别亏 1.2 万、赚 0.1 万；全局仅一条 1.1% 熔断，另有亏损市场 2.4% 熔断。重开库、反弹、后续 UTC 切点仍保留；另验缺汇率、单市场反例、内部划转和授权解除|外部估值文件提供方、汇率权利与时效配置；其他市场开盘真实拒单回执|
 |T9 AI 降级与权限|fanren/ai/council.py、fanren/ai/futures_team.py、fanren/ai/client.py|tests/test_v15_council.py tests/test_ai.py|四席异步消费冻结证据，限制工作连接写权限，重复提交只生成一组意见；越权、超时、缺反方和必需复核缺席按策略处理|真实模型延迟、独立运行身份与凭证隔离、公告披露时点和双影子账比较|
@@ -29,10 +29,15 @@
 ```bash
 python -m pytest -q -s 'tests/test_v15_scheduler_trace.py::test_trace_from_scheduler[normal]'
 python -m pytest -q -s 'tests/test_v15_scheduler_trace.py::test_trace_from_scheduler[restart]'
+python -m pytest -q tests/test_v15_paper_admission.py
 python -m pytest -q tests/test_v15_scheduler_trace.py::test_comex_delivery_month_trace tests/test_v15_equity_scheduler.py
 ```
 
 国内黄金两条记录分别使用独立临时库。每库均从 Runner.hourly 的 Donchian 信号得到 decision_id=1，au2702 买 2 手 × 603、卖 2 手 × 590，双侧手续费各 20 元，期末权益 2,973,960 元、净仓零；固定逐笔 reconciliation_id=1。恢复样本在插入成交后令子进程退出，再从同一库继续。两者均经日终调度读取独立对账单，按 decision_id 查成交及日终核对记录。COMEX 样本 MGC2702 成交同价各两手，每侧费用 1.70 美元，期末 29,736.60 美元。
+
+两条影子订单的决策、意图编号、逐笔成交 ID、账本和日终记录已保存于 [正常订单](acceptance/normal.json) 和 [故障恢复订单](acceptance/restart.json)。
+
+另一个国内期货自撮合用例预置已取得研究资格的固定策略，从七个交易会话的实际运行积累观察资格，执行当日预检，提交估值切点与额度。策略按最坏允许价格预留一手，具体月份 603 开仓、590 止损，双侧各收 10 元，最终净仓为零、现金 4,986,980 元，按独立日终单核平。
 
 股票三例从日终调度运行 trend_ma，按前日信号在次日模拟。A 股 400 股，开平费用 5.04、6.84 元；港股 400 股，费用 21.34、21.30 港元；美股 454 股，费用 2.27、2.46 美元。三例最终净仓和保护量均为零。
 
