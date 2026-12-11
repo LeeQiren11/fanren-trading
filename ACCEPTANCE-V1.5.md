@@ -1,37 +1,43 @@
-# V1.5 分批验收记录（非放行单）
+# V1.5 商业版开发验收记录
 
-隔离环境：macOS、Python 3.13.12、SQLite 磁盘临时库。基于 main `3902147a351d93417d6e32eaac81bc9c74f35ca9`。手册指定的 Python 3.12 / Ubuntu 回归仍待执行。固定行情仅用于本地验收。
+## 版本与环境
 
-在仓库根目录用 `python -m pytest -q` 运行全部测试。下表命令省略 `python -m pytest -q` 前缀；“—”表示尚无本批验收命令，不是跳过后通过。
+2026-12-11 在 Debian 13、Python 3.12.14、pytest 9.2.0 上核验。main 起点为 `3902147a351d93417d6e32eaac81bc9c74f35ca9`，在独立工作树运行 `python -m pytest -q` 得到 **107 passed in 5.95s**，0 失败、0 跳过。审查基线 `57a54eb9cb3b835b89ccdc2dcfd08d0e1a76f360` 之后，main 经 PR #6 纳入成交与队列原子提交和预检修复。交接提交 `6767166197ee4fa5da1da16e6c2a266e310ad7ed` 已在 main 历史中。续接同任务远端分支 `c3809e80ed784bc8efb38410be65ac794b6008ea`，整合 PR #5 的 `6a146c5ccb540bd1aa30dd93e52970915e222b42`，将论点建表移出成交事务。
 
-|手册条款|实现文件|测试命令|实际结果|剩余依赖|
+候选代码 `a154f5cae60a32cdaf1082673ec8e421e89d5851`。独立检出、新建 venv 安装 `python -m pip install -e '.[dev]'` 后，执行 `python -m pytest -q`，实得 **176 passed in 175.78s**，0 失败、0 跳过。下表“命令”栏为仓库根目录执行 `python -m pytest -q` 的参数。预期流水为固定本地样本，账户全部隔离。复核人待负责人指定。
+
+| 手册条款 | 实现文件 | 测试命令 | 实际结果 | 剩余依赖 |
 |---|---|---|---|---|
-|T1 断线重连|—|—|未验收|回放网关、外部真值|
-|T2 超时查单|fanren/trading/futures_desk.py|tests/test_v15_restart.py|模拟委托稳定编号随队列原子落盘，成交后和重启后重提同一意图均不重复入队|未知状态和外部权威查单未验收|
-|T3 部分成交|fanren/trading/futures_desk.py|tests/test_v15_restart.py|国内期货影子账：两手委托按四根单手成交量先买 1+1、再卖 1+1；每次关闭重开数据库并重复运行，核对队列、保护量与逐笔成交|模拟委托未冻结资金，保护退出仍整仓等待；非券商回单|
-|T4 重复乱序|—|—|未验收|执行编号与去重|
-|T5 撤成竞态|—|—|未验收|两种顺序的独立终态账|
-|T6 数据故障|fanren/trading/futures_desk.py|tests/test_v15_feed_outage.py|信号源失败时旧开仓队列被移除；独立合约源仍可用则保护退出照常；两源均失败不虚构平仓，重复执行无重复成交|陈旧行情与按日历容差、独立告警送达仍未验收|
-|T7 冷启动|fanren/trading/futures_desk.py|tests/test_v15_crash_matrix.py|11 个边界 × 50 次退出；开仓、队列平仓和止损均重开同一 SQLite 库，重放两轮后与无中断记录一致|影子账直接预置委托；尚非从策略决策到日终对账；信号消费、换月及旧库损坏保护需另验|
-|T8 熔断|fanren/core/portfolio.py、fanren/trading/futures_desk.py|tests/test_v15_portfolio.py|固定双账户输入，组合损失 1.1%，单市场反例及缺汇率输入均有断言；重启反弹后旧开仓受阻|调度端自动采集五插件一致切点估值、资金划转、授权恢复尚待验证|
-|T9 AI 权限|fanren/ai|—|未验收|四席异步、迟到与超限|
-|T10 可成交性|fanren/core/matcher.py、fanren/trading/futures_desk.py|tests/test_v15_protective_exit.py|零量、跌停封板和不足整仓的量均不记止损成交；重启并反弹后仍执行已触发退出|部分成交分配、真实月份和其他 T10 边界仍待验收|
-|T11 额度减仓|fanren/core/risk.py|tests/test_core.py|核心测试 20 项通过：熔断时仅合法减仓豁免；空仓、同向、超净仓、非正数量与 T+1 锁仓均被拒绝|在途预留、并发委托及全调度链仍待验证|
-|T12 研究及市场|fanren/research、fanren/markets|—|未完整验收|各市场正常调度及独立对账、有效影子会话|
-|T13 暂停恢复|—|—|未验收|独立鉴权、回执、告警|
-|T14 离线保护|—|—|未验收|目标账户、官方仿真保护回单|
-|T15 迁移回退|deploy|—|未验收|重复迁移、异目录恢复、单引擎切换|
+|T1 断线重连|fanren/trading/gateway.py|tests/test_v15_gateway.py|测试网关断流十分钟，重启期间一笔外部成交，资金差异时持续冻结，补查并二次重放共两条唯一成交|目标券商订阅、补单与权威账户快照|
+|T2 发送超时|fanren/trading/gateway.py|tests/test_v15_gateway.py|接受后丢应答，用原编号查询仍为一单，无法查单时阻断同账户新增订单|官方查单时限、限频与编号规则|
+|T3 部分成交|fanren/trading/gateway.py、fanren/trading/futures_desk.py|tests/test_v15_gateway.py tests/test_v15_restart.py|十手成四撤六，本地保护量四，预留由 60 万降到 36 万，撤余单后为零；国内队列分两次成交并重建保护|网关的单位乘数现金样本与期货模拟账分别验收，原生保护需回单|
+|T4 重复乱序|fanren/trading/gateway.py|tests/test_v15_gateway.py|不同执行号乱序重播，累计四手、两条唯一执行，冲突执行编号触发拒绝|实际网关执行号作用域|
+|T5 撤成竞态|fanren/trading/gateway.py|tests/test_v15_gateway.py|交换成交与撤单回报顺序，均为已成四、已撤六，费用 40|官方撤单终态与交易日切换样本|
+|T6 行情中断|fanren/trading/futures_desk.py、fanren/alerts.py、fanren/core/valuation.py|tests/test_v15_feed_outage.py tests/test_v15_contract_feed.py tests/test_v15_alerts.py tests/test_v15_portfolio.py|信号源故障拦截旧开仓，具体合约行情尚在时可退出；过期估值或缺项阻断准入；本地告警重启后按回执去重|盘中连续三周期、细分时段容差、券商限频及值班人五分钟内送达需现场复验|
+|T7 冷启动|fanren/trading/futures_desk.py、fanren/store.py|tests/test_v15_crash_matrix.py tests/test_v15_cold_start.py tests/test_v15_scheduler_trace.py|开仓、队列平仓、止损共 18 个 SQL 写边界各退出 50 次，900 次均重开磁盘库，检查保护数量并重放两轮。矩阵内重复成交、无保护净仓、平仓后残留活动保护均为零。另验旧库五类保护异常及策略入口故障订单|矩阵使用预置委托；策略信号和换月分腿另有用例，未将两者计入 900 次|
+|T8 熔断|fanren/core/portfolio.py、fanren/core/valuation.py、fanren/operator.py、fanren/run.py|tests/test_v15_portfolio.py tests/test_v15_operator.py|两账户各折合 50 万，分别亏 1.2 万、赚 0.1 万；全局仅一条 1.1% 熔断，另有亏损市场 2.4% 熔断。重开库、反弹、后续 UTC 切点仍保留；另验缺汇率、单市场反例、内部划转和授权解除|外部估值文件提供方、汇率权利与时效配置；其他市场开盘真实拒单回执|
+|T9 AI 降级与权限|fanren/ai/council.py、fanren/ai/futures_team.py、fanren/ai/client.py|tests/test_v15_council.py tests/test_ai.py|四席异步消费冻结证据，限制工作连接写权限，重复提交只生成一组意见；越权、超时、缺反方和必需复核缺席按策略处理|真实模型延迟、独立运行身份与凭证隔离、公告披露时点和双影子账比较|
+|T10 可成交性|fanren/core/matcher.py、fanren/trading/futures_desk.py、fanren/research/backtest.py|tests/test_v15_protective_exit.py tests/test_v15_roll_sequence.py tests/test_v15_contract_feed.py tests/test_v15_scheduler_trace.py|零量、封板或不足整仓时止损保留；国内换月先平旧后开新，两侧计费；COMEX 连续线比月份线高 10% 的固定样本按月份成交|真实月份报价和换月资料、保护退出部分成交分配与独立盘口校准|
+|T11 额度减仓|fanren/core/reservations.py、fanren/core/risk.py、fanren/core/portfolio.py|tests/test_core.py tests/test_v15_portfolio.py|在途委托占用杠杆、保证金和频率额度；持久化高水位并剔除资金流；错误方向、超净仓、T+1 锁定数量被拒绝|负责人签定阈值、并发多账户及部分成交后在途额度的现场对照|
+|T12 策略与市场|fanren/research、fanren/trading/equity_desk.py、fanren/trading/futures_desk.py、fanren/markets|tests/test_research.py tests/test_futures_desk.py tests/test_v15_equity_scheduler.py tests/test_v15_scheduler_trace.py|五插件调度样本均开平仓并与独立费用和流水核对；另验 HK 半日收市、US 拆股分红、有效影子会话和三档成本样本外报告|历史成分及退市覆盖、按日期生效的完整市场资料、研究策略样本外独立复核与四周连续运行|
+|T13 暂停恢复|fanren/operator.py、fanren/alerts.py|tests/test_v15_operator.py tests/test_v15_alerts.py|人工暂停经重启拦旧队列，恢复需独立凭据，授权解除全局保留市场熔断，存档操作回执|目标机凭据、真实接收端、复核外部保护与账户余额|
+|T14 离线保护|fanren/trading/gateway.py、fanren/diagnostics.py|tests/test_v15_gateway.py tests/test_v15_maintenance.py|模式／路由错配零发送，诊断输出排除账户字段。离线两小时官方原生保护尚未验证|确定账户、官方仿真实例、订单能力和保护回单|
+|T15 迁移回退|fanren/maintenance.py、fanren/run.py、deploy/workbuddy_prompt.md|tests/test_v15_maintenance.py|重复迁移、异目录恢复、单库第二引擎拒绝启动；另以真实 main 生成旧库，候选迁移两次后与配对的 main 备份回退逐项比对一致|Ubuntu 24.04 目标机安装、生产备份后的外部补报及切换演练|
 
-## 换月分腿顺序
+## 订单与账本复跑
 
-`python -m pytest -q tests/test_v15_roll_sequence.py`：旧合约两手遇零量及两次单手成交，每周期关闭重开数据库；新合约必须等旧仓完全退出后下一根行情才成交，不能使用旧仓退出前的新合约历史行情补填。两腿分别计费。本地影子账用例，不等同券商移仓验收。
+```bash
+python -m pytest -q -s 'tests/test_v15_scheduler_trace.py::test_trace_from_scheduler[normal]'
+python -m pytest -q -s 'tests/test_v15_scheduler_trace.py::test_trace_from_scheduler[restart]'
+python -m pytest -q tests/test_v15_scheduler_trace.py::test_comex_delivery_month_trace tests/test_v15_equity_scheduler.py
+```
 
-## 旧库重启的保护差异
+国内黄金两条记录分别使用独立临时库。每库均从 Runner.hourly 的 Donchian 信号得到 decision_id=1，au2702 买 2 手 × 603、卖 2 手 × 590，双侧手续费各 20 元，期末权益 2,973,960 元、净仓零；固定逐笔 reconciliation_id=1。恢复样本在插入成交后令子进程退出，再从同一库继续。两者均经日终调度读取独立对账单，按 decision_id 查成交及日终核对记录。COMEX 样本 MGC2702 成交同价各两手，每侧费用 1.70 美元，期末 29,736.60 美元。
 
-`python -m pytest -q tests/test_v15_cold_start.py`。分别制造净仓无保护、保护数量偏小、方向相反、历史保护未记录数量、空仓残留保护。关闭数据库后通过 Runner.hourly 重新打开；即使本日预检成功，旧开仓队列也不能增加模拟盘风险，合法退出不受拦截。查看快照市场字段 `protection_gaps`：null 表示尚无核对结果，空列表表示该次检查没有发现数量或方向差异。此检查不是券商保护回执，也不验证冻结资金和挂单余量。
+股票三例从日终调度运行 trend_ma，按前日信号在次日模拟。A 股 400 股，开平费用 5.04、6.84 元；港股 400 股，费用 21.34、21.30 港元；美股 454 股，费用 2.27、2.46 美元。三例最终净仓和保护量均为零。
 
-## 国内黄金正常与恢复记录
+## 现场记录
 
-在仓库根目录分别运行 `python -m pytest -q -s 'tests/test_v15_scheduler_trace.py::test_trace_from_scheduler[normal]'` 和 `python -m pytest -q -s 'tests/test_v15_scheduler_trace.py::test_trace_from_scheduler[restart]'`。均走 Runner.hourly → 国内黄金 Donchian 影子策略 → 实际月份 au2702 → 委托 → 成交 → 保护退出 → 固定外部预期对照。开仓 603 × 2、平仓 590 × 2、两侧手续费各 20 元；重放账本权益 2,973,960 元，末仓为零。按 decision_id 查询 decision_fills 和 trade_reconciliation。恢复样本在写入成交后真实退出，再从同一磁盘库继续。固定对账单由测试提供，不是券商回单；覆盖单笔核账，不代表已接通账户级日终外部对账任务。
+main 旧库迁移与回退演练使用一条 2 手黄金成交、止损 596、一个未完成平仓委托。旧程序重读两次迁移副本及异目录恢复的旧版备份，成交流水、保护、在途单及现金 2,999,980 元一致。
 
-T7 样本：国内黄金具体月份 au2702，固定 600 元、80 手成交量；预期先买 2 手，再卖 2 手。子进程通过连接专属 SQLite AFTER 触发器在行变更后 `os._exit(73)`，父进程验证退出码和重开后的状态。未使用生产账户、数据库或密钥。四周观测、券商回单、实盘业绩均未取得。
+四周持续运行、官方券商回单、实盘表现均未取得。目标服务器 SSH 22 端口在认证之前返回 `Connection refused`，未部署。操作说明见 deploy/workbuddy_prompt.md。
