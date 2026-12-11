@@ -7,6 +7,8 @@ import json
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+import re
 from typing import Callable
 
 HOST = 'https://webapi.futunn.com'
@@ -36,13 +38,15 @@ class PaperReader:
         self.scopes = scopes
         self._opener = opener or urllib.request.build_opener(NoRedirect())
 
-    def accounts(self) -> tuple[PaperAccount, ...]:
+    def _get(self, path):
         if 'trade:read' not in self.scopes:
             raise FutuError('trade:read authorization required')
         token = self._token()
         if not isinstance(token, str) or not token or any(c.isspace() for c in token):
             raise FutuError('invalid credential')
-        request = urllib.request.Request(HOST + ACCOUNTS, method='GET',
+        if path != ACCOUNTS and not re.fullmatch(r'/api/v1\.0/sim-trade/[0-9]{1,20}/cash-info', path):
+            raise FutuError('endpoint not allowed')
+        request = urllib.request.Request(HOST + path, method='GET',
                                          headers={'Authorization': 'Bearer '+token})
         try:
             with self._opener.open(request, timeout=15) as response:
@@ -59,7 +63,38 @@ class PaperReader:
             raise FutuError('invalid response envelope')
         if payload['ret_code'] != 0:
             raise FutuError(f'business error {payload["ret_code"]}')
-        data = payload.get('data')
+        return payload.get('data')
+
+    def cash(self, account: PaperAccount) -> dict:
+        # Re-query authorization instead of trusting a caller-created account object.
+        if account not in self.accounts():
+            raise FutuError('paper account not available')
+        data = self._get(f'/api/v1.0/sim-trade/{account.account_id}/cash-info')
+        if not isinstance(data, dict) or not data:
+            raise FutuError('cash data unavailable')
+        result = {}
+        for field in ('balance', 'hold', 'max_power_long', 'total_asset', 'mv',
+                      'long_mv', 'short_mv', 'unrealized_profit', 'realized_profit'):
+            if field not in data:
+                raise FutuError('incomplete cash response')
+            value = data[field]
+            if value is None and field in ('unrealized_profit', 'realized_profit'):
+                result[field] = None
+                continue
+            if not isinstance(value, str) or not re.fullmatch(r'-?[0-9]+(?:\.[0-9]+)?', value):
+                raise FutuError('invalid monetary field')
+            try:
+                result[field] = Decimal(value)
+            except InvalidOperation:
+                raise FutuError('invalid monetary field') from None
+        if result['hold'] < 0:
+            raise FutuError('negative frozen funds')
+        # CNH is not CNY. Futures markets are intentionally not guessed.
+        result['currency'] = {1:'HKD', 3:'CNH', 16:'JPY', 100:'USD', 102:'KRW'}.get(account.market_id)
+        return result
+
+    def accounts(self) -> tuple[PaperAccount, ...]:
+        data = self._get(ACCOUNTS)
         if not isinstance(data, dict) or not isinstance(data.get('accounts'), list):
             raise FutuError('missing accounts')
         result, seen = [], set()
