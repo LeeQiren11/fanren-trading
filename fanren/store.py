@@ -88,6 +88,10 @@ CREATE TABLE IF NOT EXISTS council_opinions (
 CREATE TABLE IF NOT EXISTS alerts (
  id INTEGER PRIMARY KEY, kind TEXT NOT NULL, reason TEXT NOT NULL, opened TEXT NOT NULL, delivered TEXT, resolved TEXT
 );
+CREATE TABLE IF NOT EXISTS alert_deliveries (
+ id INTEGER PRIMARY KEY, alert_id INTEGER NOT NULL, channel TEXT NOT NULL,
+ attempted TEXT NOT NULL, outcome TEXT NOT NULL, detail TEXT NOT NULL DEFAULT ''
+);
 CREATE UNIQUE INDEX IF NOT EXISTS open_alert_kind ON alerts(kind) WHERE resolved IS NULL;
 CREATE TABLE IF NOT EXISTS risk_admissions (
  client TEXT PRIMARY KEY, market TEXT NOT NULL, tag TEXT NOT NULL, day TEXT NOT NULL, at TEXT NOT NULL

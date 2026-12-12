@@ -60,4 +60,12 @@ ssh -N -L 8090:127.0.0.1:8090 root@<服务器IP>
 
 升级前用 `python -m fanren.maintenance backup DB BACKUP` 保存一致性副本，用 `python -m fanren.maintenance restore BACKUP NEW_DB` 在异目录恢复，以候选版本执行两次 `python -m fanren.maintenance migrate NEW_DB`。复核净仓、保护、在途单、现金与最后成交。回退时先停止消费，保留当前账本，配对上一版本程序与备份，并核对备份后的外部执行。只有账实核平后再恢复消费。禁止对正在写入的 DB 原地覆盖。
 
-fanren-alerts 每 30 秒读取心跳、行情、保护、账差及熔断状态。接收端在 /etc/fanren/alerts.env 配置 FANREN_ALERT_WEBHOOK，支持 HTTPS POST 及幂等编号。未配置时告警保存在本机；值班人送达须演练收件回执。fanren-council 独立消费已冻结的研究证据，按 decision_id 查询模型、提示词版本、观点及有效期。
+fanren-alerts 每 30 秒读取心跳、行情、保护、账差、熔断、券商只读交叉核对及未确认告警。接收端写在 /etc/fanren/alerts.env：`FANREN_ALERT_WEBHOOK` 为主通道，`FANREN_ALERT_ESCALATION_WEBHOOK` 为另一条 HTTPS。两条都不能带用户名或密码。请求带幂等编号。接收端须返回 `{"accepted": true, "id": <告警编号>}`，否则不算送达。主通道按 0、30、90、210 秒退避；两次失败或满两分钟后改走升级通道。自打开至确认超过五分钟记为超时，并另开一条“告警未确认”事件。未配置地址时告警只留在本机。fanren-council 独立消费已冻结的研究证据，按 decision_id 查询模型、提示词版本、观点及有效期。
+
+Saxo 只读交叉核对默认关闭。负责人要启用时，在 paper.toml 增加 `portfolio.broker_crosscheck`（`snapshot`、`tolerance`、按账户的 `links`），并把红acted 快照放到数据目录。生成命令（在已有 SIM 令牌的机器上，不在仓库里写令牌）：
+
+```bash
+FANREN_SAXO_PROXY=socks5h://127.0.0.1:1080 python -m fanren.trading.saxo snapshot --out data/saxo-snapshot.json
+```
+
+该文件只用于和本地估值、纸面账交叉核对。它不是券商确认，不是日终对账，也不表示已获交易权限。缺金额、缺笔数或 CalculationReliability 不是 Ok 时，新开仓保持关闭。

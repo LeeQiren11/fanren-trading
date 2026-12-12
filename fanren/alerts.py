@@ -1,13 +1,57 @@
-"""Independent watchdog. Deliver incident transitions to an optional HTTPS webhook."""
+"""Independent watchdog. Deliver incident transitions to optional HTTPS webhooks.
+
+Primary and escalation URLs come from the environment. Neither is invented here.
+Delivery records attempts, requires an explicit acceptance body, and measures the
+five-minute on-call window. Response bodies and webhook URLs are not stored.
+"""
 import argparse
 import json
 import os
 import time
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
 from .core.portfolio import active_halt
 from .store import Store
+
+SLA = timedelta(minutes=5)
+ESCALATE_AFTER = timedelta(minutes=2)
+PRIMARY_BACKOFF = (0, 30, 90, 210)
+
+
+def _aware(value):
+    try:
+        stamp = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    if stamp.utcoffset() is None:
+        return None
+    return stamp
+
+
+def sla_view(opened, confirmed, now):
+    """Measure one alert against the five-minute window. An unreadable open time is a breach."""
+    start = opened if isinstance(opened, datetime) else _aware(opened)
+    end = None if confirmed is None else (confirmed if isinstance(confirmed, datetime) else _aware(confirmed))
+    if start is None or (confirmed is not None and end is None):
+        return {"elapsed_seconds": None, "within_sla": False, "pending": False, "breached": True}
+    if end is not None:
+        elapsed = (end - start).total_seconds()
+        within = timedelta(0) <= end - start <= SLA
+        return {"elapsed_seconds": elapsed, "within_sla": within, "pending": False, "breached": not within}
+    elapsed = (now - start).total_seconds()
+    pending = timedelta(0) <= now - start < SLA
+    return {"elapsed_seconds": elapsed, "within_sla": False, "pending": pending, "breached": not pending}
+
+
+def _put_sla(store, ident, opened, confirmed, now):
+    view = sla_view(opened, confirmed, now)
+    view.update(opened=opened if isinstance(opened, str) else opened.isoformat(),
+                confirmed=None if confirmed is None else (
+                    confirmed if isinstance(confirmed, str) else confirmed.isoformat()))
+    store.put(f"alert_sla:{ident}", view)
+    return view
 
 
 def check(store, now):
@@ -39,6 +83,23 @@ def check(store, now):
                 issues['reconciliation:' + key] = '日终对账未核平'
         except (ValueError, TypeError, AttributeError):
             issues['reconciliation:' + key] = '日终对账记录不可解析'
+    for key, raw in store.db.execute("SELECT k,v FROM kv WHERE k LIKE 'broker_crosscheck:%'"):
+        try:
+            row = json.loads(raw)
+            if row.get("matched") is not True or row.get("authority") != "none":
+                issues["broker:" + key] = "券商只读交叉核对未通过"
+        except (ValueError, TypeError, AttributeError):
+            issues["broker:" + key] = "券商只读交叉核对不可解析"
+    breach = False
+    for ident, opened, delivered, resolved in store.db.execute(
+            "SELECT id, opened, delivered, resolved FROM alerts"):
+        if resolved is not None:
+            continue
+        view = _put_sla(store, ident, opened, delivered, now)
+        if delivered is None and view["breached"]:
+            breach = True
+    if breach:
+        issues["alert_delivery"] = "关键告警超过五分钟未确认送达"
     with store.tx() as db:
         for key, reason in issues.items():
             db.execute("INSERT OR IGNORE INTO alerts(kind,reason,opened) VALUES(?,?,?)",
@@ -48,35 +109,143 @@ def check(store, now):
                 db.execute("UPDATE alerts SET resolved=? WHERE id=?", (now.isoformat(), rowid))
 
 
-def deliver(store, send, now):
-    for ident, key, reason, opened in store.db.execute(
-            "SELECT id,kind,reason,opened FROM alerts WHERE delivered IS NULL ORDER BY id LIMIT 50").fetchall():
-        try:
-            send(dict(id=ident, kind=key, reason=reason, opened=opened))
-        except OSError:
+def _accepted(result, ident):
+    if result is None:
+        return True
+    return isinstance(result, dict) and result.get("accepted") is True and result.get("id") == ident
+
+
+def _primary_due(opened, now, failures):
+    if opened is None:
+        return True
+    if failures < len(PRIMARY_BACKOFF):
+        due = opened + timedelta(seconds=PRIMARY_BACKOFF[failures])
+    else:
+        due = opened + timedelta(seconds=PRIMARY_BACKOFF[-1] + 120 * (failures - len(PRIMARY_BACKOFF) + 1))
+    return now >= due
+
+
+def _escalation_due(opened, now, failures, last):
+    if not (opened is None or failures >= 2 or now - opened >= ESCALATE_AFTER):
+        return False
+    return last is None or now - last >= timedelta(seconds=30)
+
+
+def _attempt(store, ident, channel, send, event, now, opened):
+    outcome, detail = "confirmed", ""
+    try:
+        if not _accepted(send(event), ident):
+            raise OSError("告警未确认")
+    except OSError:
+        outcome, detail = "failed", "OSError"
+    with store.tx() as db:
+        db.execute("INSERT INTO alert_deliveries(alert_id,channel,attempted,outcome,detail) VALUES(?,?,?,?,?)",
+                   (ident, channel, now.isoformat(), outcome, detail))
+        if outcome == "confirmed":
+            db.execute("UPDATE alerts SET delivered=? WHERE id=? AND delivered IS NULL", (now.isoformat(), ident))
+    if outcome == "confirmed":
+        _put_sla(store, ident, opened, now.isoformat(), now)
+    return outcome == "confirmed"
+
+
+def deliver(store, send, now, escalate=None):
+    """Try due primary retries and, once those fail or two minutes pass, the escalation channel.
+
+    ``send`` returning None keeps the previous contract. A mapping must carry
+    ``accepted: true`` and the same alert id. Exception text is not stored.
+    """
+    rows = store.db.execute(
+        "SELECT id,kind,reason,opened FROM alerts WHERE delivered IS NULL ORDER BY id LIMIT 50").fetchall()
+    for ident, key, reason, opened in rows:
+        start = _aware(opened)
+        event = dict(id=ident, kind=key, reason=reason, opened=opened)
+        failures = store.db.execute(
+            "SELECT COUNT(*) FROM alert_deliveries WHERE alert_id=? AND channel='primary' AND outcome='failed'",
+            (ident,)).fetchone()[0]
+        if _primary_due(start, now, failures):
+            _attempt(store, ident, "primary", send, event, now, opened)
+        if escalate is None:
             continue
-        store.db.execute("UPDATE alerts SET delivered=? WHERE id=?", (now.isoformat(), ident))
+        if store.db.execute("SELECT delivered FROM alerts WHERE id=?", (ident,)).fetchone()[0] is not None:
+            continue
+        failures = store.db.execute(
+            "SELECT COUNT(*) FROM alert_deliveries WHERE alert_id=? AND channel='primary' AND outcome='failed'",
+            (ident,)).fetchone()[0]
+        last = store.db.execute(
+            "SELECT attempted FROM alert_deliveries WHERE alert_id=? AND channel='escalation' ORDER BY id DESC LIMIT 1",
+            (ident,)).fetchone()
+        last_at = _aware(last[0]) if last else None
+        if _escalation_due(start, now, failures, last_at):
+            _attempt(store, ident, "escalation", escalate, event, now, opened)
+
+
+def _https(url):
+    if not isinstance(url, str):
+        raise ValueError("告警地址须使用 HTTPS")
+    parsed = urllib.parse.urlparse(url)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+            or parsed.fragment):
+        raise ValueError("告警地址须使用 HTTPS")
+    return url
+
+
+def confirm_body(status, raw, event_id):
+    """Accept only a small JSON acknowledgement. The body is not returned or logged."""
+    if not isinstance(status, int) or not 200 <= status < 300:
+        raise OSError("告警未送达")
+    try:
+        body = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError, AttributeError, TypeError):
+        raise OSError("告警未确认") from None
+    if not isinstance(body, dict) or body.get("accepted") is not True or body.get("id") != event_id:
+        raise OSError("告警未确认")
+    return {"accepted": True, "id": event_id}
+
+
+def make_sender(url):
+    target = _https(url)
+
+    def send(event):
+        payload = {field: event[field] for field in ("id", "kind", "reason", "opened")}
+        req = urllib.request.Request(
+            target, json.dumps(payload, ensure_ascii=False).encode(),
+            {"Content-Type": "application/json", "Idempotency-Key": str(event["id"])}, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=5) as response:
+                raw = response.read(4096)
+                status = response.status
+        except OSError:
+            raise OSError("告警未送达") from None
+        return confirm_body(status, raw, event["id"])
+
+    return send
+
+
+def webhook_targets(env=None):
+    """Build senders from the process environment. No default endpoint is assumed."""
+    env = os.environ if env is None else env
+    primary = env.get("FANREN_ALERT_WEBHOOK")
+    escalation = env.get("FANREN_ALERT_ESCALATION_WEBHOOK")
+    send = make_sender(primary) if primary else None
+    escalate = None
+    if escalation:
+        if not primary or _https(escalation) == _https(primary):
+            raise ValueError("升级地址须是另一条 HTTPS")
+        escalate = make_sender(escalation)
+    return send, escalate
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--db", required=True)
     args = parser.parse_args()
-    url = os.environ.get("FANREN_ALERT_WEBHOOK")
-    if url and not url.startswith("https://"):
-        raise ValueError("告警地址须使用 HTTPS")
+    send, escalate = webhook_targets()
     store = Store(args.db)
-    def send(event):
-        req = urllib.request.Request(url, json.dumps(event, ensure_ascii=False).encode(),
-                                     {"Content-Type":"application/json", "Idempotency-Key":str(event["id"])})
-        with urllib.request.urlopen(req, timeout=5) as response:
-            if not 200 <= response.status < 300:
-                raise OSError("告警未送达")
     while True:
         now = datetime.now(timezone.utc)
         check(store, now)
-        if url:
-            deliver(store, send, now)
+        if send:
+            deliver(store, send, now, escalate)
         time.sleep(30)
 
 

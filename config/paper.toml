@@ -31,3 +31,19 @@ resume_days_after = 2
 # 已确认可获取对应月份行情后填写，例如 MGC = "MGC2702"。
 # 空配置仅采集研究用连续行情。恢复历史月份持仓仍按原合约编号查询。
 [comex.delivery_months]
+
+# 组合估值与 Saxo SIM 只读交叉核对默认关闭。启用前由负责人写入账户清单、
+# valuation_max_age_seconds，以及数据目录中的 portfolio-marks.json 和红acted 快照。
+# 快照不是券商确认，也不是日终对账。示例（不要去掉注释直接启用）：
+#
+# [portfolio]
+# accounts.domestic = ["futures_cn", "CNY"]
+#
+# [portfolio.broker_crosscheck]
+# snapshot = "saxo-snapshot.json"
+# tolerance = "0"
+#
+# [portfolio.broker_crosscheck.links.domestic]
+# market = "futures_cn"
+# broker_currency = "CNY"
+# ledger = true

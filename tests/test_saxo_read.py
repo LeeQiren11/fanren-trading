@@ -248,6 +248,42 @@ def test_summary_rejects_non_numeric_amounts(bad):
         saxo.summarize([acc_row()], [bal_row('EUR', bad, 0)], [], [])
 
 
+def test_summary_does_not_treat_missing_counts_or_money_as_zero():
+    bal = bal_row('EUR', 5, 5)
+    s = saxo.summarize([acc_row()], [bal], [pos_row('Stock', 1)], [])
+    assert s['positions_agree'] is None and s['declared_positions'] is None
+    assert s['orders_agree'] is None and s['declared_orders'] is None
+    partial = {'Currency': 'EUR', 'CashBalance': 1, 'CalculationReliability': 'Ok'}
+    s = saxo.summarize([acc_row()], [partial], [], [])
+    assert 'EUR' not in s['total_value'] and s['incomplete_total'] == ['EUR']
+    assert s['cash']['EUR'] == Decimal('1')
+    explicit = bal_row('EUR', 1, 1) | {'OpenPositionsCount': 0, 'OrdersCount': 0}
+    s = saxo.summarize([acc_row()], [explicit], [], [])
+    assert s['positions_agree'] is True and s['declared_positions'] == 0
+    assert s['orders_agree'] is True and s['declared_orders'] == 0
+
+
+def test_redacted_snapshot_drops_secrets_and_keeps_nulls(tmp_path):
+    from datetime import datetime, timezone
+    captured = datetime(2026, 12, 10, 2, tzinfo=timezone.utc)
+    path = tmp_path / 'saxo-snapshot.json'
+    saxo.write_redacted(path, [
+        {'Currency': 'EUR', 'IsTrialAccount': True, 'AccountKey': 'SECRET-ACCOUNT', 'ClientKey': 'SECRET-CLIENT'}], [
+        {'Currency': 'EUR', 'CashBalance': Decimal('1.50'), 'CalculationReliability': 'Ok'}], [
+        {'NetPositionBase': {'AssetType': 'Stock', 'Amount': 2, 'AccountKey': 'SECRET-ACCOUNT'},
+         'DisplayAndFormat': {'Symbol': 'ABC'}, 'Uic': 42}], [
+        {'Status': 'Working', 'OrderId': 'SECRET-ORDER'}], captured)
+    text = path.read_text()
+    assert 'SECRET' not in text and oct(path.stat().st_mode & 0o777) == '0o600'
+    view = json.loads(text)
+    assert view['authority'] == 'none' and view['balances'][0]['total_value'] is None
+    assert view['balances'][0]['open_positions_count'] is None
+    assert view['positions'] == [{'symbol': 'ABC', 'uic': 42, 'asset_type': 'Stock', 'amount': '2'}]
+    assert view['orders'] == [{'status': 'Working'}]
+    with pytest.raises(saxo.SaxoError, match='trial'):
+        saxo.redact_snapshot([{'Currency': 'EUR', 'IsTrialAccount': False}], [], [], [], captured)
+
+
 def test_summary_rejects_unknown_reliability_and_missing_fields():
     with pytest.raises(saxo.SaxoError, match='reliability'):
         saxo.summarize([acc_row()], [bal_row('EUR', 1, 1, 'Probably')], [], [])
