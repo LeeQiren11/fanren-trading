@@ -64,6 +64,15 @@ def command(store, keys, actor, token, action, market, reason, request_id, now=N
                 if db.execute("SELECT 1 FROM kv WHERE k LIKE ? AND json_extract(v,'$.matched')=0 LIMIT 1",
                               (f"day_statement:{mid}:paper:%",)).fetchone():
                     raise ValueError("日终对账差异未销账")
+                from .core.broker_crosscheck import open_blocker
+                spec = (load_paper().get("portfolio") or {}).get("broker_crosscheck") or {}
+                links = spec.get("links") or {}
+                required = any(isinstance(item, dict) and item.get("market") == mid for item in links.values())
+                blocked_broker = open_blocker(
+                    store, mid, now, required=required,
+                    max_age=load_paper()["futures"].get("valuation_max_age_seconds"))
+                if blocked_broker:
+                    raise ValueError(blocked_broker)
             if scope in valuation.get("breached", []):
                 raise ValueError("组合或市场仍超过风控额度")
             if db.execute("SELECT 1 FROM gateway_orders WHERE status='unknown'").fetchone():

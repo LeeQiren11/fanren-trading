@@ -557,7 +557,10 @@ def summarize(account_rows: list, balance_rows: list, position_rows: list, order
     reliability = {'trusted': 0, 'conditional': 0, 'impaired': 0}
     totals: dict[str, Decimal] = {}
     cash: dict[str, Decimal] = {}
-    declared_positions = declared_orders = 0
+    incomplete_total: set[str] = set()
+    incomplete_cash: set[str] = set()
+    position_counts: list[int | None] = []
+    order_counts: list[int | None] = []
     for row in balance_rows:
         if not isinstance(row, dict):
             raise SaxoError('invalid balance record')
@@ -568,11 +571,27 @@ def summarize(account_rows: list, balance_rows: list, position_rows: list, order
         bucket = ('trusted' if state in TRUSTED_RELIABILITY else
                   'conditional' if state in CONDITIONAL_RELIABILITY else 'impaired')
         reliability[bucket] += 1
-        for field, sink in (('TotalValue', totals), ('CashBalance', cash)):
-            if field in row:
+        for field, sink, incomplete in (('TotalValue', totals, incomplete_total),
+                                        ('CashBalance', cash, incomplete_cash)):
+            if field not in row:
+                incomplete.add(cur)
+            else:
                 sink[cur] = sink.get(cur, Decimal(0)) + _money(row[field], field)
-        declared_positions += _count(row, 'OpenPositionsCount') or 0
-        declared_orders += _count(row, 'OrdersCount') or 0
+        position_counts.append(_count(row, 'OpenPositionsCount'))
+        order_counts.append(_count(row, 'OrdersCount'))
+    for cur in incomplete_total:
+        totals.pop(cur, None)
+    for cur in incomplete_cash:
+        cash.pop(cur, None)
+
+    def _declared(counts):
+        # An omitted count is unknown. Explicit zeros still sum; they are not invented.
+        if not balance_rows or any(count is None for count in counts):
+            return None
+        return sum(counts)
+
+    declared_positions = _declared(position_counts)
+    declared_orders = _declared(order_counts)
 
     asset_types: dict[str, int] = {}
     for row in position_rows:
@@ -598,8 +617,97 @@ def summarize(account_rows: list, balance_rows: list, position_rows: list, order
             'positions': len(position_rows), 'asset_types': asset_types,
             'orders': len(order_rows), 'statuses': statuses,
             'declared_positions': declared_positions, 'declared_orders': declared_orders,
-            'positions_agree': None if not balance_rows else declared_positions == len(position_rows),
-            'orders_agree': None if not balance_rows else declared_orders == len(order_rows)}
+            'incomplete_total': sorted(incomplete_total), 'incomplete_cash': sorted(incomplete_cash),
+            'positions_agree': None if declared_positions is None else declared_positions == len(position_rows),
+            'orders_agree': None if declared_orders is None else declared_orders == len(order_rows)}
+
+
+def _amount_text(value, field: str):
+    if value is None:
+        return None
+    return format(_money(value, field), 'f')
+
+
+def redact_snapshot(accounts: list, balances: list, positions: list, orders: list, captured_at: datetime) -> dict:
+    """Secret-free SIM snapshot. Missing money and counts stay null, never zero.
+
+    Account keys, client ids and tokens are not copied. A non-trial account is refused
+    so a live-looking payload cannot be stored as a SIM observation.
+    """
+    from ..core.broker_crosscheck import NOTE, NOT_A, SOURCE
+    if captured_at.utcoffset() != timedelta(0):
+        raise SaxoError('snapshot time must be UTC')
+    account_rows = []
+    for row in accounts:
+        if not isinstance(row, dict):
+            raise SaxoError('invalid account record')
+        if row.get('IsTrialAccount') is not True:
+            raise SaxoError('only SIM trial snapshots')
+        account_rows.append({'currency': _text(row, 'Currency', 'account'), 'trial': True})
+    balance_rows = []
+    for row in balances:
+        if not isinstance(row, dict):
+            raise SaxoError('invalid balance record')
+        state = row.get('CalculationReliability')
+        if state not in RELIABILITY:
+            raise SaxoError('unknown balance reliability')
+        balance_rows.append({
+            'currency': _text(row, 'Currency', 'balance'),
+            'total_value': None if 'TotalValue' not in row else _amount_text(row.get('TotalValue'), 'TotalValue'),
+            'cash': None if 'CashBalance' not in row else _amount_text(row.get('CashBalance'), 'CashBalance'),
+            'reliability': state,
+            'open_positions_count': _count(row, 'OpenPositionsCount'),
+            'orders_count': _count(row, 'OrdersCount'),
+        })
+    position_rows = []
+    for row in positions:
+        if not isinstance(row, dict):
+            raise SaxoError('invalid position record')
+        base = row.get('NetPositionBase')
+        if not isinstance(base, dict):
+            raise SaxoError('missing NetPositionBase in position')
+        asset = _text(base, 'AssetType', 'position')
+        if asset not in ASSET_TYPES:
+            raise SaxoError('unknown asset type')
+        amount = _money(base.get('Amount'), 'Amount')
+        if amount == 0:
+            raise SaxoError('zero position amount')
+        symbol = base.get('Symbol')
+        display = row.get('DisplayAndFormat')
+        if symbol is None and isinstance(display, dict):
+            symbol = display.get('Symbol')
+        if symbol is not None and (not isinstance(symbol, str) or not symbol):
+            raise SaxoError('invalid position symbol')
+        uic = row.get('Uic', base.get('Uic'))
+        if uic is not None and (isinstance(uic, bool) or not isinstance(uic, int)):
+            raise SaxoError('invalid uic')
+        position_rows.append({'symbol': symbol, 'uic': uic, 'asset_type': asset, 'amount': format(amount, 'f')})
+    order_rows = []
+    for row in orders:
+        if not isinstance(row, dict):
+            raise SaxoError('invalid order record')
+        order_rows.append({'status': _text(row, 'Status', 'order')})
+    if not account_rows:
+        raise SaxoError('snapshot has no trial account')
+    return {
+        'source': SOURCE, 'authority': 'none', 'not_a': list(NOT_A), 'note': NOTE,
+        'captured_at': captured_at.isoformat(), 'accounts': account_rows, 'balances': balance_rows,
+        'positions': position_rows, 'orders': order_rows,
+    }
+
+
+def write_redacted(path: Path, accounts: list, balances: list, positions: list, orders: list,
+                   captured_at: datetime) -> None:
+    """Write a redacted snapshot with mode 0600. The file contains no credentials."""
+    payload = json.dumps(redact_snapshot(accounts, balances, positions, orders, captured_at),
+                         ensure_ascii=False, indent=2) + '\n'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, payload.encode())
+    finally:
+        os.close(fd)
+    os.chmod(path, 0o600)
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
@@ -681,6 +789,8 @@ def main():
             q.add_argument('--asset-types')
             q.add_argument('--exchange')
             q.add_argument('--top', type=int, default=20)
+        if name == 'snapshot':
+            q.add_argument('--out', help='write a redacted SIM snapshot JSON (no account keys)')
     args = ap.parse_args()
     root = Path(__file__).resolve().parents[2]
     cfg = AppConfig.load(root / args.config)
@@ -725,6 +835,12 @@ def main():
                         f"ORDER COUNT MISMATCH (balance reports {s['declared_orders']})") \
             if s['orders_agree'] is not None else 'n/a'
         print(f'cross-check: {agree}; {orders_agree}')
+        if args.out:
+            dest = Path(args.out)
+            if dest.is_absolute() or '..' in dest.parts:
+                raise SaxoError('snapshot output must be a relative path')
+            write_redacted(root / dest, acc, bal, pos, orders, datetime.now(timezone.utc))
+            print('redacted snapshot written; account keys omitted')
 
 
 if __name__ == '__main__':

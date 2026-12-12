@@ -73,4 +73,17 @@ saxo.py 仅增加 /ref/v1/instruments 与 /ref/v1/instruments/details/{Uic}/{Ass
 
 复跑：FANREN_SAXO_PROXY=socks5h://127.0.0.1:1080 python -m fanren.trading.saxo search --keywords gold --asset-types ContractFutures --top 12
 
-边界：这是券商模拟环境的只读快照，不是官方回单，不是日终对账，不代表任何品种可交易或已获交易权限。交易权限关闭后不可修改，模拟下单须另建应用并重新授权。余额口径为 Saxo 自身计算，未与本地账本核平。
+边界：这是券商模拟环境的只读快照，不是官方回单，不是日终对账，不代表任何品种可交易或已获交易权限。交易权限关闭后不可修改，模拟下单须另建应用并重新授权。余额口径为 Saxo 自身计算。本地交叉核对见下一节；核对通过也不等于券商确认或日终对账。
+
+## 阶段 C 代码侧（2026-12-12）
+
+在 `codex/fanren-v1.5` 之上补了三件事，全部用夹具，不访问 Saxo，不写真实 webhook。全量 `python3 -m pytest -q`：**324 passed**，0 失败、0 跳过。
+
+| 阻断 | 代码状态 | 证据 | 仍须负责人提供 |
+|---|---|---|---|
+| 组合估值 | 部分完成 | 估值文件仍是准入来源。`portfolio.broker_crosscheck` 打开后，Saxo 只读快照按原币比较权益；缺总额、可靠性不是 Ok、缺汇率都令 `portfolio_assessment.valid=false`。数字不一致时不改写估值文件。`tests/test_v15_stage_c.py` 的 T8、`tests/test_broker_crosscheck.py` | `portfolio.accounts`、`portfolio-marks.json`、`valuation_max_age_seconds`、汇率授权，以及一份现场红acted 快照。未配置时调度行为与以前相同 |
+| 独立对账 | 部分完成 | 成交对账仍用 `statements/`。新增 `broker_crosscheck:{market}`，比较现金、权益、持仓和未结订单。缺字段保持缺失，不记成 0。权威标记固定为 `none`，不写入 `trade_reconciliation` 或 `day_statement`。差异会挡住新开仓和恢复 | 快照必须来自 SIM 试用账户。它不是官方回单，不能当作日终核平 |
+| 告警送达 | 部分完成 | `FANREN_ALERT_WEBHOOK` 与可选的 `FANREN_ALERT_ESCALATION_WEBHOOK`。退避 0/30/90/210 秒，两次失败或满 2 分钟后升级。确认体必须是 `{"accepted": true, "id": <告警编号>}`。五分钟窗口写入 `alert_sla:{id}`，超时打开 `alert_delivery`。`tests/test_v15_alert_delivery.py` | 真正的 HTTPS 地址。本仓库不设默认端点，未配置时告警只留在本地 |
+| T7 | 部分完成 | 空库、仅昨日预检通过、今日预检失败均零新开仓：`test_t7_preflight_cold_start_opens_nothing`。既有 18 个写边界 × 50 次矩阵未改计入口径 | 信号游标、止盈、换月两腿仍不在那 900 次里面 |
+| T8 | 部分完成 | 50 万 + 50 万、亏 1.2 万、赚 0.1 万，全局 1.1% 熔断仍在。快照一致也不解除熔断；另一市场 `entry_blocker` 返回全局熔断。快照不一致或总额缺失则估值失效 | 现场估值文件、签定阈值、其他市场的真实拒单回执 |
+| T13 | 部分完成 | 暂停后旧开仓被拒，平仓仍成交；重启后交叉核对未通过不能恢复，勾平后恢复留回执。告警在同一时刻确认，`within_sla` 为真。`test_t13_pause_blocks_old_open_close_still_fills_and_resume_waits_for_crosscheck` | 目标机操作凭据、真实接收端、外部保护与账户余额复核 |

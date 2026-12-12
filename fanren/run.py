@@ -85,6 +85,7 @@ class Runner:
             else:
                 refresh(self.store, self.data_dir / "portfolio-marks.json", members, now,
                         self.cfg["futures"].get("valuation_max_age_seconds"), limits)
+        self.apply_broker_crosscheck(now)
         for m in FUTURES:
             key = f"cycle:{m}"
             last = self.store.get(key, {})
@@ -122,6 +123,22 @@ class Runner:
                 raise RuntimeError("预检未通过：" + text)
             return text
         return run
+
+    def apply_broker_crosscheck(self, now: datetime) -> None:
+        """Compare the valuation file and paper book with a recorded Saxo SIM snapshot.
+
+        The snapshot is read from disk. This method does not contact Saxo and does not
+        treat the snapshot as an end-of-day confirmation.
+        """
+        spec = (self.cfg.get("portfolio") or {}).get("broker_crosscheck")
+        if not spec:
+            return
+        from .core.broker_crosscheck import apply_snapshot
+
+        def book_for(market, link):
+            return self.desk(market, now).paper_book(link["account"], link["broker_currency"], link.get("fx"))
+
+        apply_snapshot(self.store, self.data_dir, spec, now, book_for)
 
     def statements(self, market, day):
         import json

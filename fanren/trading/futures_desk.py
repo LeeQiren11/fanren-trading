@@ -155,6 +155,46 @@ class FuturesDesk:
             acct.apply(Fill(self.inst(sym), side, qty, Decimal(px), Fees(commission=Decimal(fees))))
         return acct
 
+    def paper_book(self, account: str, broker_currency: str, fx=None) -> dict:
+        """Explicit paper-book figures for a broker cross-check.
+
+        A missing mark or an unpersisted order list stays missing. It is not reported as zero,
+        and a missing mark is not replaced with the average fill price.
+        """
+        acct = self.account("paper", DESK_TAG)
+        positions, prices, missing_price = [], {}, False
+        for sym, pos in sorted(acct.positions.items()):
+            if not pos.qty:
+                continue
+            last = self._bars(sym, "1h", 1)
+            if not last:
+                missing_price = True
+                break
+            prices[sym] = last[-1].close
+            positions.append({"symbol": sym, "qty": pos.qty})
+        row = self.store.db.execute("SELECT v FROM kv WHERE k=?", (f"pending:{self.mid}",)).fetchone()
+        open_orders = None
+        if row is not None:
+            try:
+                pending = json.loads(row[0])
+            except (TypeError, json.JSONDecodeError):
+                pending = None
+            if isinstance(pending, list):
+                open_orders = 0
+                for order in pending:
+                    if not isinstance(order, dict) or not isinstance(order.get("mode"), str) or not order["mode"]:
+                        open_orders = None
+                        break
+                    if order["mode"] == "paper":
+                        open_orders += 1
+        return {
+            "account": account, "market": self.mid, "currency": self.plugin.currency,
+            "broker_currency": broker_currency, "cash": acct.cash,
+            "equity": None if missing_price else acct.equity(prices),
+            "positions": None if missing_price else positions,
+            "open_orders": open_orders, "fx": fx,
+        }
+
     def _meta_key(self, mode: str, tag: str, symbol: str) -> str:
         return f"pos:{self.mid}:{mode}:{tag}:{symbol}"
 
@@ -263,6 +303,15 @@ class FuturesDesk:
         if self.store.db.execute("SELECT 1 FROM kv WHERE k LIKE ? AND json_extract(v,'$.matched')=0 LIMIT 1",
                                  (f"day_statement:{self.mid}:paper:%",)).fetchone():
             return "日终成交流水与独立对账单不符"
+        spec = (self.cfg.get("portfolio") or {}).get("broker_crosscheck") or {}
+        links = spec.get("links") or {}
+        required = any(isinstance(item, dict) and item.get("market") == self.mid for item in links.values())
+        if required or self.store.get("broker_crosscheck:" + self.mid) is not None:
+            from ..core.broker_crosscheck import open_blocker
+            blocked = open_blocker(self.store, self.mid, now, required=required,
+                                   max_age=self.cfg.get("futures", {}).get("valuation_max_age_seconds"))
+            if blocked:
+                return blocked
         if not self.paper_allowed:
             return "执行前预检未通过"
         if self.require_portfolio:

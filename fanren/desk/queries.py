@@ -21,6 +21,8 @@ def reconciliations(store, decision_id=None):
     if decision_id is None:
         rows.extend(dict(kind="daily", **json.loads(value)) for value, in store.db.execute(
             "SELECT v FROM kv WHERE k LIKE 'day_statement:%' ORDER BY updated DESC,k LIMIT 100"))
+        rows.extend(dict(kind="broker_crosscheck", key=key, **json.loads(value)) for key, value in store.db.execute(
+            "SELECT k,v FROM kv WHERE k LIKE 'broker_crosscheck:%' ORDER BY k LIMIT 100"))
     return rows
 
 
@@ -51,5 +53,7 @@ def market_health(store, now=None):
                                 day=day.isoformat(), pause=store.get("operator_pause:global") or store.get("operator_pause:" + mid),
                                 halt=dict(scope=halt[0], reason=halt[1]) if halt else None,
                                 cycle=store.get("cycle:" + mid), feed=store.get("feed_health:" + mid),
-                                protection_gaps=store.get("protection_gaps:" + mid))
+                                protection_gaps=store.get("protection_gaps:" + mid),
+                                portfolio=store.get("portfolio_assessment"),
+                                broker_crosscheck=store.get("broker_crosscheck:" + mid))
     return markets
