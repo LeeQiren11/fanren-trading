@@ -15,6 +15,7 @@ import http.client
 import http.server
 import json
 import os
+import re
 import secrets
 import socket
 import ssl
@@ -37,9 +38,18 @@ ACCOUNTS_PATH = '/port/v1/accounts/me'
 BALANCES_PATH = '/port/v1/balances/me'
 POSITIONS_PATH = '/port/v1/positions/me'
 ORDERS_PATH = '/port/v1/orders/me'
+INSTRUMENTS_PATH = '/ref/v1/instruments'
+INSTRUMENT_DETAILS_PREFIX = '/ref/v1/instruments/details/'
 READ_PATHS = (ACCOUNTS_PATH, BALANCES_PATH, POSITIONS_PATH, ORDERS_PATH)
 MAX_PAGES = 20
 PAGE_SIZE = 100
+# Documented Saxo asset types; anything else is refused rather than guessed.
+ASSET_TYPES = frozenset({
+    'Stock', 'Etf', 'Etc', 'Etn', 'Bond', 'MutualFund', 'Right', 'Warrant',
+    'ContractFutures', 'FuturesOption', 'StockIndexOption', 'StockOption',
+    'CfdOnStock', 'CfdOnEtf', 'CfdOnEtc', 'CfdOnEtn', 'CfdOnIndex', 'CfdOnFutures',
+    'CfdOnFund', 'FxSpot', 'FxForwards', 'FxVanillaOption', 'FxKnockOut', 'IpoStock'})
+_DETAILS_RE = re.compile(r'^/ref/v1/instruments/details/\d{1,12}/[A-Za-z]{2,32}$')
 UNRESERVED = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~')
 
 
@@ -311,10 +321,18 @@ def _fixed_ip_get(url: str, ip: str, headers: dict, context=None, timeout: int =
     return body
 
 
+def _ref_path_ok(path: str) -> bool:
+    if path == INSTRUMENTS_PATH:
+        return True
+    if _DETAILS_RE.match(path):
+        return path.rsplit('/', 1)[1] in ASSET_TYPES
+    return False
+
+
 def _get_raw(cfg: AppConfig, token: dict, path: str, query: str = '',
              opener=None, env: dict | None = None) -> bytes:
     """GET a whitelisted read-only gateway path; no order or write endpoint exists here."""
-    if path not in READ_PATHS:
+    if path not in READ_PATHS and not _ref_path_ok(path):
         raise SaxoError('read endpoint not allowed')
     headers = {'Authorization': 'Bearer ' + token['access_token']}
     url = cfg.gateway_base + path + query
@@ -372,16 +390,18 @@ def _paging_url(cfg: AppConfig, link: str) -> str:
     if target.port not in (None, 443) or target.username or target.password:
         raise SaxoError('invalid paging link')
     prefix = base.path.rstrip('/')
-    if not target.path.startswith(prefix + '/') or target.path[len(prefix):] not in READ_PATHS:
+    tail = target.path[len(prefix):] if target.path.startswith(prefix + '/') else ''
+    if tail not in READ_PATHS and not _ref_path_ok(tail):
         raise SaxoError('invalid paging link')
     return link
 
 
-def _listed(cfg: AppConfig, token: dict, path: str, opener=None, env: dict | None = None) -> list:
+def _paged(cfg: AppConfig, token: dict, path: str, query: str = '',
+           opener=None, env: dict | None = None) -> list:
     rows, link = [], None
     for page in range(MAX_PAGES):
         if page == 0:
-            raw = _get_raw(cfg, token, path, f'?$top={PAGE_SIZE}', opener, env)
+            raw = _get_raw(cfg, token, path, query, opener, env)
         else:
             link = _paging_url(cfg, link)
             raw = _request(link, 'GET', {'Authorization': 'Bearer ' + token['access_token']},
@@ -391,6 +411,10 @@ def _listed(cfg: AppConfig, token: dict, path: str, opener=None, env: dict | Non
         if not link:
             return rows
     raise SaxoError('too many result pages')
+
+
+def _listed(cfg: AppConfig, token: dict, path: str, opener=None, env: dict | None = None) -> list:
+    return _paged(cfg, token, path, f'?$top={PAGE_SIZE}', opener, env)
 
 
 def accounts(cfg: AppConfig, token: dict, opener=None, env: dict | None = None) -> list:
@@ -421,6 +445,66 @@ def positions(cfg: AppConfig, token: dict, opener=None, env: dict | None = None)
 
 def open_orders(cfg: AppConfig, token: dict, opener=None, env: dict | None = None) -> list:
     return _listed(cfg, token, ORDERS_PATH, opener, env)
+
+
+def instrument_search(cfg: AppConfig, token: dict, keywords: str | None = None,
+                      asset_types=None, exchange: str | None = None, top: int = PAGE_SIZE,
+                      opener=None, env: dict | None = None) -> list:
+    """Read-only instrument discovery; never implies the account may trade the result."""
+    if isinstance(top, bool) or not isinstance(top, int) or not 1 <= top <= PAGE_SIZE:
+        raise SaxoError('invalid page size')
+    params = {'$top': str(top)}
+    if keywords is not None:
+        if not isinstance(keywords, str) or not keywords.strip() or len(keywords) > 64:
+            raise SaxoError('invalid keywords')
+        if any(c in keywords for c in '&?#='):
+            raise SaxoError('invalid keywords')
+        params['Keywords'] = keywords.strip()
+    if asset_types:
+        types = [asset_types] if isinstance(asset_types, str) else list(asset_types)
+        if not 1 <= len(types) <= 8 or any(t not in ASSET_TYPES for t in types):
+            raise SaxoError('invalid asset types')
+        params['AssetTypes'] = ','.join(types)
+    if exchange is not None:
+        if not isinstance(exchange, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,16}', exchange):
+            raise SaxoError('invalid exchange')
+        params['ExchangeId'] = exchange
+    if len(params) == 1:
+        raise SaxoError('search needs keywords, asset types or exchange')
+    return _paged(cfg, token, INSTRUMENTS_PATH, '?' + urllib.parse.urlencode(params), opener, env)
+
+
+def instrument_details(cfg: AppConfig, token: dict, uic: int, asset_type: str,
+                       opener=None, env: dict | None = None) -> dict:
+    if isinstance(uic, bool) or not isinstance(uic, int) or not 1 <= uic <= 10 ** 12:
+        raise SaxoError('invalid uic')
+    if asset_type not in ASSET_TYPES:
+        raise SaxoError('invalid asset type')
+    raw = _get_raw(cfg, token, f'{INSTRUMENT_DETAILS_PREFIX}{uic}/{asset_type}', opener=opener, env=env)
+    payload = _payload(raw)
+    if not isinstance(payload, dict) or not isinstance(payload.get('Uic'), int):
+        raise SaxoError('unexpected instrument response')
+    return payload
+
+
+def coverage(rows: list) -> dict:
+    """Group discovered instruments by exchange and asset type for capability planning."""
+    groups: dict[str, dict[str, int]] = {}
+    symbols: list[str] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise SaxoError('invalid instrument record')
+        asset = _text(row, 'AssetType', 'instrument')
+        if asset not in ASSET_TYPES:
+            raise SaxoError('unknown asset type')
+        exchange = row.get('ExchangeId') or 'unknown'
+        if not isinstance(exchange, str):
+            raise SaxoError('invalid exchange in instrument')
+        symbol = _text(row, 'Symbol', 'instrument')
+        groups.setdefault(exchange, {})
+        groups[exchange][asset] = groups[exchange].get(asset, 0) + 1
+        symbols.append(symbol)
+    return {'exchanges': groups, 'symbols': symbols, 'count': len(rows)}
 
 
 def _money(value, field: str) -> Decimal:
@@ -588,10 +672,15 @@ def main():
     a.add_argument('--config', default='data/saxo-sim.json')
     a.add_argument('--token', default='data/saxo-sim-token.json')
     a.add_argument('--port', type=int, default=8765)
-    for name in ('accounts', 'snapshot'):
+    for name in ('accounts', 'snapshot', 'search'):
         q = sub.add_parser(name)
         q.add_argument('--config', default='data/saxo-sim.json')
         q.add_argument('--token', default='data/saxo-sim-token.json')
+        if name == 'search':
+            q.add_argument('--keywords')
+            q.add_argument('--asset-types')
+            q.add_argument('--exchange')
+            q.add_argument('--top', type=int, default=20)
     args = ap.parse_args()
     root = Path(__file__).resolve().parents[2]
     cfg = AppConfig.load(root / args.config)
@@ -602,6 +691,16 @@ def main():
         rows = _with_token_retry(cfg, token_path, lambda t: accounts(cfg, t))
         # Do not print keys or client numbers; only the shape needed for wiring.
         print(f'account records: {len(rows)}; fields: {sorted(rows[0]) if rows else []}')
+    elif args.action == 'search':
+        types = args.asset_types.split(',') if args.asset_types else None
+        rows = _with_token_retry(cfg, token_path, lambda t: instrument_search(
+            cfg, t, args.keywords, types, args.exchange, args.top))
+        cov = coverage(rows)
+        for exchange, group in sorted(cov['exchanges'].items()):
+            print(f"{exchange}: " + ', '.join(f'{k} {v}' for k, v in sorted(group.items())))
+        for row in rows:
+            print(f"  {row['Symbol']} | {row['AssetType']} | {row.get('ExchangeId') or 'unknown'} | "
+                  f"{(row.get('Description') or '')[:48]}")
     else:
         acc = _with_token_retry(cfg, token_path, lambda t: accounts(cfg, t))
         bal = _with_token_retry(cfg, token_path, lambda t: balances(cfg, t))

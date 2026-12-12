@@ -65,4 +65,12 @@ Saxo 走开发者门户 SIM 应用，PKCE、交易权限关闭。saxo.py 只允�
 
 复跑：FANREN_SAXO_PROXY=socks5h://127.0.0.1:1080 python -m fanren.trading.saxo snapshot
 
+### 标的检索（只读）
+
+saxo.py 仅增加 /ref/v1/instruments 与 /ref/v1/instruments/details/{Uic}/{AssetType} 两个只读路径，资产类型走白名单，关键词、交易所与页大小均限长校验；分页仍限定同主机同只读路径。
+
+实跑结果：`search --keywords gold --asset-types ContractFutures --top 12` 返回 12 条 COMEX 合约，含 GC 与 MGC 各月份。MGCG7 等四条规格为 USD、ContractSize 10.0、TickSize 0.1、MinimumTradeSize 1.0、IsTradable=True、TradingStatus=Tradable。另有白银 SI、铜 HG、恒指 HSI/HTI、A50（SGX-DT）、日经 NK225（OSA）与 SSI（SGX-DT）、Stoxx（EUREX）。这些只说明模拟环境可见且标记可交易，**不代表本应用已获交易权限**。
+
+复跑：FANREN_SAXO_PROXY=socks5h://127.0.0.1:1080 python -m fanren.trading.saxo search --keywords gold --asset-types ContractFutures --top 12
+
 边界：这是券商模拟环境的只读快照，不是官方回单，不是日终对账，不代表任何品种可交易或已获交易权限。交易权限关闭后不可修改，模拟下单须另建应用并重新授权。余额口径为 Saxo 自身计算，未与本地账本核平。
