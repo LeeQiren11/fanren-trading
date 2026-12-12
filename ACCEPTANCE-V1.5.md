@@ -87,3 +87,17 @@ saxo.py 仅增加 /ref/v1/instruments 与 /ref/v1/instruments/details/{Uic}/{Ass
 | T7 | 部分完成 | 空库、仅昨日预检通过、今日预检失败均零新开仓：`test_t7_preflight_cold_start_opens_nothing`。既有 18 个写边界 × 50 次矩阵未改计入口径 | 信号游标、止盈、换月两腿仍不在那 900 次里面 |
 | T8 | 部分完成 | 50 万 + 50 万、亏 1.2 万、赚 0.1 万，全局 1.1% 熔断仍在。快照一致也不解除熔断；另一市场 `entry_blocker` 返回全局熔断。快照不一致或总额缺失则估值失效 | 现场估值文件、签定阈值、其他市场的真实拒单回执 |
 | T13 | 部分完成 | 暂停后旧开仓被拒，平仓仍成交；重启后交叉核对未通过不能恢复，勾平后恢复留回执。告警在同一时刻确认，`within_sla` 为真。`test_t13_pause_blocks_old_open_close_still_fills_and_resume_waits_for_crosscheck` | 目标机操作凭据、真实接收端、外部保护与账户余额复核 |
+
+## 交易台 Saxo 面板（前端与后台，2026-12-12）
+
+后台：fanren/desk/saxo_feed.py 提供只读看板与合约检索，fanren/desk/server.py 新增三条只读路由：/api/saxo、/api/saxo/instruments、/api/saxo/instrument。只复制白名单字段，账户密钥、客户端号与令牌不进入响应；金额按币种分列，Decimal 转字符串避免精度损失。券商异常按类型降级为 available=false 与短原因，20 秒缓存，不重试、不抛出、不影响 /api/snapshot 与其余面板。搜索参数限 keywords≤64、asset≤32、top≤50，非法请求返回 400。
+
+前端：page.html 新增“Saxo 模拟”标签页与总览卡片，含总资产/现金、余额与计算可靠性、持仓、未结订单、券商声明计数与列表计数一致性、只读边界说明，以及合约检索与规格面板。不可用时按原因给出可执行提示（401 重新授权、连接拒绝查代理、缺凭据补文件）。窄屏（≤920px）下页头换行并压缩标题，宽表格在卡片内横向滚动。
+
+实测：交易台在本机 8096 端口启动，/api/saxo 返回 available=false、reason=POST HTTP 401（SIM 授权已于 02:03 UTC 过期，refresh 亦被拒绝，需重新浏览器授权）；错误搜索与非法 uic 返回 400；页面包含面板与提示。此前 8095 端口一次性实例的 /api/saxo 在代理未运行时返回 ConnectionRefusedError，说明断链降级正常。UI 用注入桩数据（1 EUR 试用账户、MGCG7 多 2 手、0700.HK 空 300 股、1 条 Working 卖单）在 761×821 视口核对了布局、检索与规格点击，桩数据未入库、未提交。
+
+定向用例 tests/test_desk_saxo.py 9 项：字段脱敏、跨币种不合并、坏记录报错而非归零、缺凭据降级、异常只留类型、缓存期内不重试、检索与规格投影白名单、路由 400 校验、不可用时交易台仍正常。
+
+复跑：python -m pytest -q tests/test_desk_saxo.py
+
+边界：这是本机交易台的只读券商面板，不等于官方回单或日终对账；当前没有有效 SIM 授权，实时数据需重新授权后才可复核。面板不能下单，也不改变交易权限。

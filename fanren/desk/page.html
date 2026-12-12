@@ -28,7 +28,7 @@ nav button.on{color:var(--ink);border-color:var(--accent);box-shadow:var(--glow)
 #theme{background:none;border:1px solid var(--line);color:var(--dim);padding:5px 12px;border-radius:8px;cursor:pointer;font:inherit}
 main{padding:20px 24px;display:grid;gap:16px}
 .row{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0;overflow-x:auto}
 body:not(.biz) .card{box-shadow:inset 0 0 0 1px rgba(56,225,255,.05),0 8px 30px rgba(0,0,0,.35)}
 .card h3{margin:0 0 10px;font-size:13px;font-weight:600;color:var(--dim);letter-spacing:1px}
 .big{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
@@ -51,6 +51,15 @@ th{color:var(--dim);font-weight:500}
 .mk{margin-bottom:6px;font-weight:600}
 .empty{color:var(--dim);font-size:13px;padding:8px 0}
 footer{padding:10px 24px;color:var(--dim);font-size:12px}
+.search{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.search input,.search select{background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:6px 10px;font:inherit;min-width:180px}
+.search button{background:none;border:1px solid var(--accent);color:var(--accent);border-radius:8px;padding:6px 14px;cursor:pointer;font:inherit}
+@media(max-width:920px){
+  header{flex-wrap:wrap;gap:10px 14px}
+  .brand{font-size:17px;letter-spacing:1px;white-space:nowrap}
+  nav{margin-left:0}
+  main{padding:14px}
+}
 </style>
 </head>
 <body>
@@ -64,7 +73,7 @@ footer{padding:10px 24px;color:var(--dim);font-size:12px}
   <button id="theme"></button>
 </header>
 <main id="main"><div class="empty">读取中…</div></main>
-<footer>只看不操作。所有数据来自本机数据库，每 15 秒刷新，标签页在后台时暂停。</footer>
+<footer>只看不操作。行情与账务来自本机数据库，Saxo 面板为券商 SIM 只读快照；每 15 秒刷新，标签页在后台时暂停。</footer>
 <script>
 "use strict";
 const $=s=>document.querySelector(s);
@@ -76,15 +85,16 @@ const JOB={preflight:"开盘前预检",open_buy:"开盘下单",intraday_exit:"�
 const TIER={formal:"正式",observation:"观察",rejected:"未过关"};
 const ST={ok:"完成",running:"进行中",failed:"失败",missed:"错过"};
 const SIDE={buy:"买",sell:"卖"};
+const SIM_TAB="Saxo 模拟";
 
-let snap=null, tab=localStorage.getItem("fanren_tab")||"总览", lastBody="";
+let snap=null, sim=null, tab=localStorage.getItem("fanren_tab")||"总览", lastBody="";
 function setTheme(t){document.body.classList.toggle("biz",t==="biz");$("#theme").textContent=t==="biz"?"切换霓虹":"切换商务";localStorage.setItem("fanren_theme",t)}
 const q=new URLSearchParams(location.search);
 setTheme(location.pathname==="/biz"?"biz":location.pathname==="/neon"||q.has("neon")?"neon":(localStorage.getItem("fanren_theme")||"neon"));
 $("#theme").onclick=()=>{setTheme(document.body.classList.contains("biz")?"neon":"biz");draw()};
 
 function nav(){
-  const tabs=["总览",...snap.desks.map(d=>d.name)];
+  const tabs=["总览",...snap.desks.map(d=>d.name),SIM_TAB];
   if(!tabs.includes(tab))tab="总览";
   $("#nav").innerHTML=tabs.map(t=>`<button class="${t===tab?"on":""}" data-t="${esc(t)}">${esc(t)}</button>`).join("");
   $("#nav").querySelectorAll("button").forEach(b=>b.onclick=()=>go(b.dataset.t));
@@ -99,7 +109,7 @@ function overview(){
       <div><b>${money(m.equity,m.currency)}</b> <span class="${cls(m.day_change)}">${pct(m.day_change)}</span></div>
       <canvas data-curve="${esc(m.id)}"></canvas></div>`).join("");
     return `<div class="card desk" data-desk="${esc(d.name)}"><h3>${esc(d.name)}</h3>${ms}</div>`}).join("");
-  return `<div class="row">${tot}</div><div class="row rowtop">${desks}</div>`;
+  return `<div class="row">${tot}</div><div class="row rowtop">${desks}</div><div class="row">${simCard()}</div>`;
 }
 function marketBlock(m){
   const pre=m.preflight?`<span class="pill ${m.preflight.ok?"ok":"failed"}">${m.preflight.ok?"预检通过":"预检未过"}</span>`:`<span class="pill">今日未预检</span>`;
@@ -148,12 +158,143 @@ function futBlock(m){
     <div class="sub" style="margin-bottom:8px">已结束 ${esc(ts.closed??0)} 笔：AI 反证位先到再止损 ${esc(ts.saw_it??0)}，反证位到了却赚钱 ${esc(ts.false_alarm??0)}，没预见的止损 ${esc(ts.missed??0)}</div>${th}</div></div>
   <div class="row"><div class="card"><h3>决策日志</h3>${dec}</div></div>`;
 }
+const ASSETS=[["ContractFutures","期货"],["Stock","股票"],["Etf","ETF"],["StockOption","股票期权"],["FuturesOption","期货期权"],["FxSpot","外汇"],["CfdOnStock","股票差价合约"],["Bond","债券"]];
+const REL={trusted:"可信",conditional:"有条件",impaired:"受损"};
+let simQ="",simA="",simRows=null,simDetail=null,simErr="";
+const simMoney=(v,c)=>v==null?"—":Number(v).toLocaleString("zh-CN",{minimumFractionDigits:2,maximumFractionDigits:2})+" "+esc(c||"");
+const agree=v=>v==null?`<span class="sub">未提供</span>`:v?`<span class="up">一致</span>`:`<span class="down">不一致</span>`;
+function simHint(reason){
+  const r=String(reason||"");
+  if(r.includes("401"))return "授权已过期或被撤销：需要在官方页面重新登录授权，程序会自动换取新令牌。";
+  if(r.includes("ConnectionRefused")||r.includes("timed out"))return "连不上券商网关：本机 SOCKS5 代理可能未运行，检查隧道后刷新。";
+  if(r.includes("凭据"))return "本机没有 Saxo SIM 配置文件或令牌文件；补齐后重启交易台。";
+  if(r.includes("enotfound")||r.includes("gaierror")||r.includes("Name or service"))return "域名解析失败：当前网络的 DNS 可能被拦截，检查代理与解析。";
+  return "券商只读接口暂不可用；这不会影响本机账务面板，也不会触发任何下单。";
+}
+
+function simCard(){
+  if(!sim)return `<div class="card"><h3>Saxo 模拟账户（只读）</h3><div class="empty">读取中…</div></div>`;
+  if(!sim.available)return `<div class="card desk" data-sim="1"><h3>Saxo 模拟账户（只读）</h3>
+    <div class="warn">暂不可用：${esc(sim.reason||"未知原因")}</div><div class="sub">${esc(simHint(sim.reason))}</div>
+    <div class="sub">券商接口异常不影响下方各账户面板，也不会触发任何下单。</div></div>`;
+  const tot=Object.entries(sim.totals||{}).map(([c,v])=>simMoney(v,c)).join("　")||"—";
+  return `<div class="card desk" data-sim="1"><h3>Saxo 模拟账户（只读）</h3>
+    <div class="big">${tot}</div>
+    <div class="sub">账户 ${esc(sim.accounts)}（试用 ${esc(sim.trial)}）· ${esc((sim.currencies||[]).join(" / ")||"—")} · 持仓 ${esc(sim.positions.length)} · 未结订单 ${esc(sim.orders.length)}</div>
+    <div class="sub">只读接入，不能下单；余额为券商口径，未与本地账本核平。</div></div>`;
+}
+
+function simSearchBox(){
+  const opts=ASSETS.map(([v,t])=>`<option value="${v}" ${v===simA?"selected":""}>${t}</option>`).join("");
+  return `<div class="search">
+    <input id="simq" placeholder="关键字，如 gold / Hang Seng" value="${esc(simQ)}" maxlength="64">
+    <select id="sima"><option value="">全部类型</option>${opts}</select>
+    <button id="simgo">检索合约</button>
+    <span class="sub">只读检索；IsTradable 只是券商合约状态，不代表本应用有交易权限。</span></div>`;
+}
+
+function simResults(){
+  if(simErr)return `<div class="warn">${esc(simErr)}</div>`;
+  if(!simRows)return `<div class="empty">尚未检索。可查 COMEX 黄金、恒指、日经、A50 等模拟环境合约规格。</div>`;
+  if(!simRows.available)return `<div class="warn">检索失败：${esc(simRows.reason||"未知原因")}</div>`;
+  if(!simRows.instruments.length)return `<div class="empty">没有匹配的合约</div>`;
+  const rows=simRows.instruments.map(r=>`<tr><td>${esc(r.symbol||"—")}</td><td class="sub">${esc(r.description||"—")}</td>
+    <td>${esc(r.exchange||"—")}</td><td class="sub">${esc(r.asset||"")}</td><td class="sub">${esc(r.uic??"")}</td>
+    <td><button class="spec" data-uic="${esc(r.uic??"")}" data-asset="${esc(r.asset||"")}" style="background:none;border:1px solid var(--line);color:var(--dim);border-radius:6px;padding:2px 8px;cursor:pointer;font:inherit">规格</button></td></tr>`).join("");
+  return `<table><tr><th>代码</th><th>名称</th><th>交易所</th><th>类型</th><th>Uic</th><th></th></tr>${rows}</table>`;
+}
+
+function simSpec(){
+  if(!simDetail)return "";
+  if(!simDetail.available)return `<div class="warn">规格读取失败：${esc(simDetail.reason||"未知原因")}</div>`;
+  const d=simDetail.details||{};
+  const keys=Object.keys(d);
+  if(!keys.length)return `<div class="empty">该合约没有返回可用规格</div>`;
+  return `<table>${keys.map(k=>`<tr><th>${esc(k)}</th><td>${esc(String(d[k]))}</td></tr>`).join("")}</table>`;
+}
+
+function renderSim(){
+  if(!sim)return `<div class="empty">读取 Saxo 模拟账户…</div>`;
+  if(!sim.available)return `<div class="row"><div class="card"><h3>Saxo 模拟账户 · SIM（只读）</h3>
+    <div class="warn">暂不可用：${esc(sim.reason||"未知原因")}</div>
+    <div class="sub">${esc(simHint(sim.reason))}</div>
+    <div class="sub">接口失败不重试，也不影响交易台其他面板。券商面板只读，永不触发下单。</div></div></div>`;
+  const rel=sim.reliability||{};
+  const cards=Object.entries(sim.totals||{}).map(([c,v])=>`<div class="card"><h3>总资产 · ${esc(c)}</h3>
+    <div class="big">${simMoney(v,c)}</div><div class="sub">现金 ${simMoney((sim.cash||{})[c],c)}</div></div>`).join("");
+  const bal=sim.balances.length?`<table><tr><th>币种</th><th>总资产</th><th>现金</th><th>可用保证金</th><th>计算可靠性</th></tr>
+    ${sim.balances.map(b=>`<tr><td>${esc(b.currency||"—")}</td><td>${simMoney(b.total,b.currency)}</td><td>${simMoney(b.cash,b.currency)}</td>
+      <td>${simMoney(b.margin_available,b.currency)}</td><td class="sub">${esc(REL[b.reliability]||b.reliability||"未知")}${b.reliability==="OkWithConditions"?"（有条件）":""}</td></tr>`).join("")}</table>`
+    :`<div class="empty">没有余额记录</div>`;
+  const pos=sim.positions.length?`<table><tr><th>代码</th><th>类型</th><th>数量</th><th>开仓价</th><th>现价</th></tr>
+    ${sim.positions.map(p=>`<tr><td>${esc(p.symbol||("Uic "+ (p.uic??"—")))}</td><td class="sub">${esc(p.asset||"")}</td>
+      <td class="${Number(p.amount)<0?"down":"up"}">${esc(p.amount??"—")}</td><td>${esc(p.open_price??"—")}</td><td>${esc(p.current_price??"—")}</td></tr>`).join("")}</table>`
+    :`<div class="empty">模拟账户当前没有持仓</div>`;
+  const ord=sim.orders.length?`<table><tr><th>代码</th><th>方向</th><th>数量</th><th>已成</th><th>状态</th></tr>
+    ${sim.orders.map(o=>`<tr><td>${esc(o.symbol||"—")}</td><td class="${o.side==="Buy"?"up":o.side==="Sell"?"down":""}">${esc(SIDE[String(o.side||"").toLowerCase()]||o.side||"—")}</td>
+      <td>${esc(o.quantity??"—")}</td><td>${esc(o.filled??"—")}</td><td class="sub">${esc(o.status||"—")}</td></tr>`).join("")}</table>`
+    :`<div class="empty">没有未结订单</div>`;
+  const ck=sim.checks||{};
+  return `<div class="row">${cards}</div>
+  <div class="row">
+    <div class="card"><h3>账户与资金</h3>
+      <div class="sub">账户 ${esc(sim.accounts)} 个（试用 ${esc(sim.trial)}）· 币种 ${esc((sim.currencies||[]).join(" / ")||"—")}
+        · 余额可靠性：可信 ${esc(rel.trusted??0)}，有条件 ${esc(rel.conditional??0)}，受损 ${esc(rel.impaired??0)}
+        · 持仓计数 ${agree(ck.positions_agree)}（券商声明 ${esc(ck.declared_positions??"—")}）
+        · 订单计数 ${agree(ck.orders_agree)}（券商声明 ${esc(ck.declared_orders??"—")}）</div>
+      <div style="margin-top:10px">${bal}</div></div>
+  </div>
+  <div class="row">
+    <div class="card"><h3>持仓</h3>${pos}</div>
+    <div class="card"><h3>未结订单</h3>${ord}</div>
+  </div>
+  <div class="row"><div class="card"><h3>合约检索</h3>${simSearchBox()}<div id="simres">${simResults()}</div>
+    ${simDetail?`<h3 style="margin-top:14px">合约规格</h3><div id="simspec">${simSpec()}</div>`:""}</div></div>
+  <div class="row"><div class="card"><h3>只读边界</h3>
+    <div class="sub">· 仅账户、余额、持仓、未结订单与合约检索；代码中不存在下单、改单、撤单函数。</div>
+    <div class="sub">· 交易权限在应用创建时已关闭且不可修改，模拟下单须另建应用并重新授权。</div>
+    <div class="sub">· 不显示账户密钥、客户端号与令牌；金额按币种分列，不跨币种相加。</div>
+    <div class="sub">· 快照 ${esc(String(sim.generated||"").replace("T"," ").slice(0,19))}（UTC），桌面端缓存约 20 秒；断线时不会重试风暴。</div></div></div>`;
+}
+
+function wireSim(){
+  const card=document.querySelector("[data-sim]");
+  if(card)card.onclick=()=>go(SIM_TAB);
+  const go_btn=$("#simgo");
+  if(!go_btn)return;
+  const run=()=>{simQ=$("#simq").value.trim();simA=$("#sima").value;simDetail=null;querySim()};
+  go_btn.onclick=run;
+  $("#simq").onkeydown=e=>{if(e.key==="Enter")run()};
+  document.querySelectorAll("button.spec").forEach(b=>b.onclick=async()=>{
+    simDetail={available:true,details:{}};
+    $("#simspec")&&($("#simspec").innerHTML='<div class="empty">读取中…</div>');
+    try{
+      const r=await fetch(`/api/saxo/instrument?uic=${encodeURIComponent(b.dataset.uic)}&asset=${encodeURIComponent(b.dataset.asset)}`,{cache:"no-store"});
+      simDetail=await r.json();
+    }catch(e){simDetail={available:false,reason:"请求失败"}}
+    render();
+  });
+}
+
+async function querySim(){
+  simErr="";simRows=null;render();
+  try{
+    const p=new URLSearchParams({keywords:simQ,top:"20"});
+    if(simA)p.set("asset",simA);
+    const r=await fetch("/api/saxo/instruments?"+p.toString(),{cache:"no-store"});
+    simRows=await r.json();
+  }catch(e){simErr="检索请求失败"}
+  render();
+}
+
+
 function render(){
   if(!snap)return;
   nav();
   const d=snap.desks.find(x=>x.name===tab);
-  $("#main").innerHTML=d?d.markets.map(marketBlock).join(""):overview();
+  $("#main").innerHTML=tab===SIM_TAB?renderSim():d?d.markets.map(marketBlock).join(""):overview();
   document.querySelectorAll(".desk").forEach(c=>c.onclick=()=>go(c.dataset.desk));
+  wireSim();
   draw();
 }
 function draw(){
@@ -175,13 +316,23 @@ function draw(){
     g.strokeStyle=col;g.lineWidth=1.6;if(!document.body.classList.contains("biz")){g.shadowColor=col;g.shadowBlur=8}g.stroke();
   });
 }
-let busy=false;
+let busy=false,lastSim="";
 async function load(){
   if(busy||document.hidden)return;busy=true;
   try{
     const r=await fetch("/api/snapshot",{cache:"no-store"});const body=await r.text();
-    if(body!==lastBody){lastBody=body;snap=JSON.parse(body);
-      $("#mode").textContent=snap.mode;$("#demo").hidden=!snap.demo;render()}
+    let changed=false;
+    if(body!==lastBody){lastBody=body;snap=JSON.parse(body);changed=true;
+      $("#mode").textContent=snap.mode;$("#demo").hidden=!snap.demo}
+    try{
+      const s=await fetch("/api/saxo",{cache:"no-store"});
+      if(s.ok){sim=await s.json();
+        const sig=JSON.stringify([sim.available,sim.generated,sim.reason,
+          (sim.positions||[]).length,(sim.orders||[]).length,sim.totals]);
+        if(sig!==lastSim){lastSim=sig;changed=true}}
+    }catch(e){}
+    const typing=document.activeElement&&document.activeElement.id==="simq";
+    if(changed&&!typing)render();
     $("#gen").textContent="更新于 "+new Date(snap.generated).toLocaleTimeString("zh-CN");
   }catch(e){$("#gen").textContent="连接中断，稍后重试"}
   finally{busy=false}

@@ -9,11 +9,12 @@ import argparse
 import gzip
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from ..store import Store
-from . import queries, snapshot
+from . import queries, saxo_feed, snapshot
 
 PAGE = (Path(__file__).parent / "page.html").read_bytes()
 
@@ -33,7 +34,9 @@ class _Cache:
             return self.body
 
 
-def make_handler(cache: _Cache):
+def make_handler(cache: _Cache, board: saxo_feed.SaxoBoard | None = None):
+    sim = board or saxo_feed.SaxoBoard()
+
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -49,12 +52,62 @@ def make_handler(cache: _Cache):
             self.end_headers()
             self.wfile.write(body)
 
+        def _json(self, payload: dict, status: int = 200):
+            body = snapshot.to_json(payload)
+            if status != 200:
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self._send(body, "application/json; charset=utf-8")
+
+        def _query(self) -> dict[str, list[str]]:
+            raw = self.path.split("?", 1)[1] if "?" in self.path else ""
+            return urllib.parse.parse_qs(raw, max_num_fields=8, keep_blank_values=True)
+
+        def _saxo_search(self):
+            q = self._query()
+            words = (q.get("keywords") or [""])[0].strip()
+            asset = (q.get("asset") or [""])[0].strip()
+            try:
+                top = int((q.get("top") or ["12"])[0])
+            except ValueError:
+                self._json({"available": False, "reason": "invalid page size"}, 400)
+                return
+            if not 1 <= top <= 50 or len(words) > 64 or len(asset) > 32:
+                self._json({"available": False, "reason": "invalid search request"}, 400)
+                return
+            if not words and not asset:
+                self._json({"available": False, "reason": "search needs keywords or asset type"}, 400)
+                return
+            result = saxo_feed.search(sim.root, sim.config, sim.token, words or None,
+                                      [asset] if asset else None, top)
+            self._json(result)
+
+        def _saxo_details(self):
+            q = self._query()
+            raw, asset = (q.get("uic") or [""])[0], (q.get("asset") or [""])[0]
+            if not raw.isascii() or not raw.isdigit() or len(raw) > 12:
+                self._json({"available": False, "reason": "invalid uic"}, 400)
+                return
+            self._json(saxo_feed.details(sim.root, sim.config, sim.token, int(raw), asset))
+
         def do_GET(self):
             path = self.path.split("?", 1)[0]
             if path in ("/", "/index.html", "/biz", "/neon"):
                 self._send(PAGE, "text/html; charset=utf-8")
             elif path == "/api/snapshot":
                 self._send(cache.get(), "application/json; charset=utf-8", gz=True)
+            elif path == "/api/saxo":
+                self._json(sim.snapshot())
+            elif path == "/api/saxo/instruments":
+                self._saxo_search()
+            elif path == "/api/saxo/instrument":
+                self._saxo_details()
             elif path == "/api/health/markets":
                 self._send(snapshot.to_json(queries.market_health(cache.store)), "application/json; charset=utf-8")
             elif path == "/api/reconciliation":
@@ -75,10 +128,13 @@ def make_handler(cache: _Cache):
     return H
 
 
-def serve(store: Store, host: str = "127.0.0.1", port: int = 8090, demo: bool = False) -> ThreadingHTTPServer:
+def serve(store: Store, host: str = "127.0.0.1", port: int = 8090, demo: bool = False,
+          board: saxo_feed.SaxoBoard | None = None) -> ThreadingHTTPServer:
     if host not in ("127.0.0.1", "localhost", "::1"):
         raise SystemExit("the desk only listens on localhost; use the SSH tunnel")
-    return ThreadingHTTPServer((host, port), make_handler(_Cache(store, demo=demo)))
+    if demo and board is None:
+        board = saxo_feed.SaxoBoard(reader=lambda: saxo_feed.unavailable("演示模式不连接券商"))
+    return ThreadingHTTPServer((host, port), make_handler(_Cache(store, demo=demo), board))
 
 
 def main() -> None:
