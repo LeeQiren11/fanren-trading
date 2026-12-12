@@ -37,6 +37,12 @@ Adapted parts (rewritten on the Python standard library):
 Nothing was taken from the packages/tivelo-* directories, which are under the PolyForm
 Noncommercial License.
 
+AI research team (fanren/research/desk.py, sources.py, morning.py): design ideas only, no code copied, from
+TauricResearch/TradingAgents (Apache-2.0: analysts, bull/bear debate, head of research), virattt/ai-hedge-fund
+(MIT: separate roles on one subject), ZhuLinsen/daily_stock_analysis (MIT: scheduled report and push) and
+anthropics/financial-services-plugins (Apache-2.0: financial-statement breakdown checklist). Optional runtime
+libraries, not bundled: akshare (MIT), yfinance (Apache-2.0), edgartools (MIT). OpenBB (AGPL-3.0) is not used.
+
 MIT License
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and

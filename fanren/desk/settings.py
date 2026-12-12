@@ -28,6 +28,13 @@ button{{margin-top:18px;margin-right:8px;padding:9px 18px;border-radius:8px;bord
 <label>模型名</label><input name="ai_model" value="{ai_model}" placeholder="例如 deepseek-chat">
 <label>密钥（当前：{ai_key}）</label><input name="ai_key" type="password" autocomplete="off" placeholder="留空=不改">
 <label>每天最多调用次数</label><input name="ai_daily_calls" value="{ai_daily_calls}">
+<h2 style="color:#38e1ff;font-size:17px;margin-top:28px">早报邮件（投研团队报告在最前）</h2>
+<label>SMTP 服务器</label><input name="mail_host" value="{mail_host}" placeholder="例如 smtp.qq.com">
+<label>端口（465 = SSL，587 = STARTTLS）</label><input name="mail_port" value="{mail_port}" placeholder="465">
+<label>发信账号</label><input name="mail_user" value="{mail_user}">
+<label>发信授权码（当前：{mail_pass}）</label><input name="mail_pass" type="password" autocomplete="off" placeholder="留空=不改">
+<label>发件人</label><input name="mail_from" value="{mail_from}">
+<label>收件人（多个用逗号隔开）</label><input name="mail_to" value="{mail_to}">
 <button type="submit">保存</button></form>
 <form method="post" action="/test"><button type="submit">测试连接（用 1 次调用）</button></form>
 {msg}</body></html>"""
