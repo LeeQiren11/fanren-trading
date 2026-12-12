@@ -46,7 +46,7 @@ def test_settings_merge_keeps_key_and_is_private(tmp_path: Path):
 
 def test_review_approve_with_bear_case_full_size():
     store = Store()
-    op = FakeOpener('```json\n{"approve": true, "size": 1, "thesis": "突破", "bear_case": "美元走强", "confidence": 0.6}\n```')
+    op = FakeOpener('```json\n{"approve": true, "size": 1, "thesis": "突破", "bear_case": "美元走强", "invalidation": "跌回 610 下方", "invalid_price": 610, "horizon_h": 24, "confidence": 0.6}\n```')
     rv = make_reviewer(store, "futures_cn", ai.AIClient(store, dict(SET), opener=op))
     ok, note, size = rv(PROP)
     assert ok and size == 1.0 and "美元走强" in note
