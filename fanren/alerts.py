@@ -13,9 +13,14 @@ from .store import Store
 def check(store, now):
     issues = {}
     heartbeat = store.get("runner_heartbeat")
-    if not heartbeat or now - datetime.fromisoformat(heartbeat) >= timedelta(minutes=3):
-        issues["heartbeat"] = "交易引擎缺少近期心跳"
-    for market in ("futures_cn", "comex"):
+    try:
+        stamp = datetime.fromisoformat(heartbeat) if heartbeat else None
+        heartbeat_bad = stamp is None or stamp.utcoffset() is None or not timedelta(0) <= now-stamp < timedelta(minutes=3)
+    except (ValueError, TypeError):
+        heartbeat_bad = True
+    if heartbeat_bad:
+        issues["heartbeat"] = "交易引擎缺少近期有效心跳"
+    for market in ("futures_cn", "comex", "cn_a", "hk", "us"):
         if store.get("feed_health:" + market, {}).get("ok") is False:
             issues["feed:" + market] = "行情中断"
         if store.get("protection_gaps:" + market):
@@ -27,6 +32,13 @@ def check(store, now):
                         "(SELECT 1 FROM trade_reconciliation n WHERE n.id>r.id AND n.source=r.source "
                         "AND n.trading_day=r.trading_day AND n.decision_id=r.decision_id)").fetchone():
         issues["reconciliation"] = "对账存在差异"
+    for key, raw in store.db.execute("SELECT k,v FROM kv WHERE k LIKE 'day_statement:%'"):
+        try:
+            statement = json.loads(raw)
+            if statement.get('matched') is not True:
+                issues['reconciliation:' + key] = '日终对账未核平'
+        except (ValueError, TypeError, AttributeError):
+            issues['reconciliation:' + key] = '日终对账记录不可解析'
     with store.tx() as db:
         for key, reason in issues.items():
             db.execute("INSERT OR IGNORE INTO alerts(kind,reason,opened) VALUES(?,?,?)",
