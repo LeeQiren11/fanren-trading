@@ -9,6 +9,7 @@ from ..ai import thesis as ledger
 from ..markets import DESKS, load_market
 from ..research.book import Book
 from ..store import Store
+from . import ai_view
 
 TITLE = "凡人修仙交易系统"
 
@@ -118,6 +119,7 @@ def build(store: Store, now: datetime | None = None) -> dict:
         "mode": "模拟盘", "desks": desks,
         "totals": [{"currency": c, "equity": n, "change": n / pv - 1 if pv else None}
                    for c, (n, pv) in sorted(totals.items())],
+        "ai": ai_view.build(store, now),
     }
 
 

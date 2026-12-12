@@ -6,132 +6,503 @@
 <title>凡人修仙交易系统 · 交易台</title>
 <style>
 :root{
-  --bg:#05070d;--panel:#0b1020;--line:#1b2440;--ink:#d8e2ff;--dim:#7d8bb0;
-  --accent:#38e1ff;--accent2:#b46bff;--up:#20e3a2;--down:#ff4d6d;--warn:#ffc04d;
-  --glow:0 0 14px rgba(56,225,255,.35);--font:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif;
+  --bg:#04060c;--panel:#080d18;--panel2:#0a1020;--line:#122236;--line2:#1a3350;--ink:#c9d4e3;--txt:#e6edf7;--dim:#6b7a90;--mute:#435064;
+  --up:#00ffa3;--down:#ff2e6a;--warn:#ffb020;--cy:#19e3ff;--vi:#a46bff;--gold:#e8c26a;
+  --accent:var(--cy);--glow:0 0 14px rgba(25,227,255,.35);
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+  --mono:"SF Mono","JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
 }
-body.biz{
-  --bg:#000;--panel:#0e0e0e;--line:#262626;--ink:#ededed;--dim:#8a8a8a;
-  --accent:#ffffff;--accent2:#bdbdbd;--up:#2fbf71;--down:#e5484d;--warn:#d9a441;--glow:none;
-}
+body.biz{--bg:#000;--panel:#0e0e0e;--panel2:#121212;--line:#262626;--line2:#333;--ink:#d6d6d6;--txt:#f2f2f2;--dim:#8a8a8a;--mute:#5a5a5a;
+  --up:#2fbf71;--down:#e5484d;--warn:#d9a441;--cy:#ededed;--vi:#bdbdbd;--gold:#c9b27a;--glow:none}
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:14px/1.5 var(--font)}
-body:not(.biz){background:radial-gradient(1200px 600px at 10% -10%,#132150 0,transparent 60%),radial-gradient(900px 500px at 110% 10%,#2a1150 0,transparent 55%),var(--bg)}
-header{display:flex;align-items:center;gap:18px;padding:14px 24px;border-bottom:1px solid var(--line)}
-.brand{font-size:20px;font-weight:700;letter-spacing:2px;color:var(--accent);text-shadow:var(--glow)}
-.badge{font-size:12px;padding:2px 8px;border:1px solid var(--line);border-radius:999px;color:var(--dim)}
-.badge.demo{color:var(--warn);border-color:var(--warn)}
-nav{display:flex;gap:4px;margin-left:12px;flex-wrap:wrap}
-nav button{background:none;border:1px solid transparent;color:var(--dim);padding:6px 14px;border-radius:8px;cursor:pointer;font:inherit}
-nav button.on{color:var(--ink);border-color:var(--accent);box-shadow:var(--glow)}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:12.5px/1.5 var(--font);-webkit-font-smoothing:antialiased;font-feature-settings:"tnum"}
+b,.big,.num{font-variant-numeric:tabular-nums}
+body:not(.biz):before{content:"";position:fixed;inset:0;pointer-events:none;z-index:50;background:repeating-linear-gradient(0deg,rgba(255,255,255,.014) 0 1px,transparent 1px 3px)}
+.gridbg{position:fixed;inset:0;z-index:-1;background-image:linear-gradient(rgba(25,227,255,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(25,227,255,.04) 1px,transparent 1px);background-size:32px 32px}
+body.biz .gridbg{display:none}
+/* ---------- top bar ---------- */
+.top{display:flex;align-items:center;gap:18px;padding:8px 14px;border-bottom:1px solid var(--line);background:linear-gradient(90deg,rgba(0,255,163,.07),transparent 40%,rgba(164,107,255,.08)),#05080f;flex-wrap:wrap}
+body.biz .top{background:#050505}
+.brand{display:flex;align-items:center;gap:10px}
+.logo{width:28px;height:28px;border-radius:7px;background:conic-gradient(from 200deg,var(--cy),var(--vi),var(--up),var(--cy));box-shadow:0 0 16px #19e3ff66;position:relative}
+.logo:after{content:"凡";position:absolute;inset:0;display:grid;place-items:center;color:#04060c;font-weight:900;font-size:14px}
+body.biz .logo{background:#ededed;box-shadow:none}
+.brand b{font-size:15px;letter-spacing:.08em;font-weight:800;background:linear-gradient(90deg,#33f0ff,#b98cff 55%,#ff4fd8);-webkit-background-clip:text;background-clip:text;color:transparent}
+body.biz .brand b{background:none;color:#fff}
+.brand small{display:block;color:var(--dim);font-size:10px;letter-spacing:.1em}
+.kv{display:flex;flex-direction:column;min-width:0}.kv span{color:var(--dim);font-size:10px;letter-spacing:.08em;white-space:nowrap}.kv b{font-size:13.5px;white-space:nowrap}
 .sp{flex:1}
-#theme{background:none;border:1px solid var(--line);color:var(--dim);padding:5px 12px;border-radius:8px;cursor:pointer;font:inherit}
-main{padding:20px 24px;display:grid;gap:16px}
-.row{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0;overflow-x:auto}
-body:not(.biz) .card{box-shadow:inset 0 0 0 1px rgba(56,225,255,.05),0 8px 30px rgba(0,0,0,.35)}
-.card h3{margin:0 0 10px;font-size:13px;font-weight:600;color:var(--dim);letter-spacing:1px}
-.big{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
-.sub{color:var(--dim);font-size:12px}
-.up{color:var(--up)}.down{color:var(--down)}.warn{color:var(--warn)}
-.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--dim)}
-.dot.open{background:var(--up);box-shadow:0 0 8px var(--up)}
-.rowtop{align-items:start}
-.desk{cursor:pointer;transition:border-color .2s}
-.desk:hover{border-color:var(--accent)}
-canvas{width:100%;height:120px;display:block}
-canvas.tall{height:220px}
-table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
-th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
-th{color:var(--dim);font-weight:500}
-.pill{font-size:12px;padding:1px 8px;border-radius:999px;border:1px solid var(--line)}
-.pill.ok{color:var(--up);border-color:var(--up)}.pill.running{color:var(--accent);border-color:var(--accent)}
-.pill.failed,.pill.missed{color:var(--down);border-color:var(--down)}
-.pill.formal{color:var(--up);border-color:var(--up)}.pill.observation{color:var(--warn);border-color:var(--warn)}.pill.rejected{color:var(--dim)}
-.mk{margin-bottom:6px;font-weight:600}
-.empty{color:var(--dim);font-size:13px;padding:8px 0}
-footer{padding:10px 24px;color:var(--dim);font-size:12px}
+.tagx{font-size:10px;border:1px solid var(--line2);padding:2px 7px;border-radius:4px;color:var(--dim);white-space:nowrap}
+.tagx.demo{color:var(--warn);border-color:#ffb02066}.tagx.live{color:var(--up);border-color:#00ffa355}
+.clock{font:700 15px var(--mono);color:var(--cy);text-shadow:0 0 10px #19e3ff88}body.biz .clock{text-shadow:none;color:#fff}
+.tbtn{background:#0b1222;border:1px solid var(--line2);color:var(--dim);padding:4px 10px;border-radius:5px;cursor:pointer;font:inherit;font-size:11px}
+.tbtn:hover{border-color:var(--cy);color:var(--txt)}
+/* ---------- ticker ---------- */
+.ticker{border-bottom:1px solid var(--line);background:#060a14;white-space:nowrap;overflow:hidden;font-size:11px;color:var(--dim);padding:5px 0}
+body.biz .ticker{background:#080808}
+.ticker .tk{display:inline-flex;gap:28px;padding-left:14px;animation:tick 70s linear infinite}
+.ticker:hover .tk{animation-play-state:paused}@keyframes tick{to{transform:translateX(-50%)}}
+.ticker b{color:var(--txt);font-weight:600}.ticker .live{color:var(--down);font-weight:800}
+/* ---------- nav ---------- */
+nav{display:flex;gap:4px;padding:8px 10px 0;flex-wrap:wrap}
+nav button{background:none;border:1px solid var(--line);color:var(--dim);padding:6px 14px;border-radius:6px 6px 0 0;cursor:pointer;font:inherit;font-size:12px;letter-spacing:.04em}
+nav button.on{color:var(--txt);border-color:var(--cy);border-bottom-color:transparent;box-shadow:inset 0 2px 0 var(--cy);background:linear-gradient(180deg,#0e1b30,transparent)}
+nav button small{color:var(--mute);margin-left:6px;font-size:10px}
+body.biz nav button.on{background:#111;box-shadow:inset 0 2px 0 #fff}
+/* ---------- panels ---------- */
+main{padding:8px 10px 0;display:grid;gap:8px}
+.g{display:grid;gap:8px;grid-template-columns:repeat(12,minmax(0,1fr))}
+.c2{grid-column:span 2}.c3{grid-column:span 3}.c4{grid-column:span 4}.c5{grid-column:span 5}.c6{grid-column:span 6}.c7{grid-column:span 7}.c8{grid-column:span 8}.c9{grid-column:span 9}.c12{grid-column:1/-1}
+@media(max-width:1200px){.c2,.c3,.c4,.c5,.c6,.c7,.c8,.c9{grid-column:span 6}}
+@media(max-width:760px){.c2,.c3,.c4,.c5,.c6,.c7,.c8,.c9{grid-column:1/-1}}
+.p{position:relative;background:linear-gradient(180deg,#09101d,#070b15);border:1px solid var(--line);border-radius:3px;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+body.biz .p{background:var(--panel);border-radius:8px}
+.p:after{content:"";position:absolute;top:-1px;left:-1px;width:10px;height:10px;border-top:2px solid var(--cy);border-left:2px solid var(--cy);pointer-events:none}
+body.biz .p:after{display:none}
+.p>h3{margin:0;padding:7px 10px;font-size:11px;font-weight:700;letter-spacing:.12em;color:#8fb3d9;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;white-space:nowrap;overflow:hidden}
+body.biz .p>h3{color:var(--dim)}
+.p>h3:before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--cy);box-shadow:0 0 8px var(--cy);animation:pulse 1.6s infinite}
+.p>h3 em{font-style:normal;color:var(--mute);font-weight:400;letter-spacing:.04em;overflow:hidden;text-overflow:ellipsis}
+.p>h3 .r{margin-left:auto;font-weight:400;letter-spacing:.02em}
+.body{padding:9px 11px;flex:1;min-height:0;overflow:auto}
+.scroll{max-height:360px}
+@keyframes pulse{50%{opacity:.35}}
+.sweep{overflow:hidden}.sweep:before{content:"";position:absolute;left:0;top:0;width:40%;height:100%;background:linear-gradient(90deg,transparent,rgba(25,227,255,.05),transparent);transform:translateX(-100%);animation:sweep 8s infinite;pointer-events:none}
+@keyframes sweep{to{transform:translateX(350%)}}
+.up{color:var(--up)}.down{color:var(--down)}.warn{color:var(--warn)}.cy{color:var(--cy)}.vi{color:var(--vi)}.dim{color:var(--dim)}.mute{color:var(--mute)}
+body:not(.biz) .up{text-shadow:0 0 8px rgba(0,255,163,.35)}body:not(.biz) .down{text-shadow:0 0 8px rgba(255,46,106,.35)}
+.big{font-size:26px;font-weight:800;letter-spacing:-.01em}
+.huge{font-size:40px;font-weight:800;letter-spacing:-.02em;line-height:1.05}
+body:not(.biz) .huge{text-shadow:0 0 22px rgba(25,227,255,.35)}
+.lbl{color:var(--dim);font-size:10px;letter-spacing:.12em}
+.sub{color:var(--dim);font-size:11.5px}
+.empty{color:var(--mute);padding:12px 0;text-align:center;font-size:12px}
+.demo-note{color:var(--warn);font-size:10.5px}
+.pill{display:inline-block;font-size:10.5px;padding:1px 8px;border-radius:999px;border:1px solid var(--line2);color:var(--dim);font-weight:600;white-space:nowrap}
+.pill.ok{color:var(--up);border-color:#00ffa355;background:#00ffa312}.pill.bad,.pill.failed,.pill.missed{color:var(--down);border-color:#ff2e6a66;background:#ff2e6a12}
+.pill.warn,.pill.running{color:var(--warn);border-color:#ffb02066;background:#ffb02012}.pill.cy{color:var(--cy);border-color:#19e3ff55}
+.pill.formal{color:#04060c;background:var(--up);border-color:var(--up)}.pill.observation{color:var(--warn);border-color:#ffb02077}.pill.rejected{color:var(--mute)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mute);vertical-align:0;margin-right:5px;flex:none}
+.dot.ok,.dot.open{background:var(--up);box-shadow:0 0 8px var(--up)}.dot.bad{background:var(--down);box-shadow:0 0 8px var(--down)}
+.dot.run{background:var(--cy);box-shadow:0 0 8px var(--cy);animation:pulse 1.2s infinite}.dot.warn{background:var(--warn)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+td,th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left;font-size:11.5px;white-space:nowrap}
+th{color:var(--dim);font-weight:500;font-size:10.5px;letter-spacing:.04em}
+td.wrap{white-space:normal;min-width:160px}
+canvas{display:block;width:100%}
+/* ---------- hero ---------- */
+.hero{display:grid;grid-template-columns:1.25fr 1.4fr 1fr;gap:16px}
+@media(max-width:1200px){.hero{grid-template-columns:1fr}}
+.wallet{border:1px solid #00ffa333;border-radius:6px;padding:10px 12px;background:radial-gradient(500px 160px at 0 0,#00ffa314,transparent),#0a0e14}
+body.biz .wallet{background:#0b0b0b;border-color:var(--line)}
+.cur{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;align-items:end;margin-top:6px}
+.cur .ccy{font:700 11px var(--mono);color:var(--dim);padding-bottom:6px}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+.tile{border:1px solid var(--line);border-radius:5px;padding:6px 8px;background:#0a0e14}body.biz .tile{background:#0b0b0b}
+.tile span{display:block;color:var(--dim);font-size:10px;letter-spacing:.06em}.tile b{font-size:15px}
+.view{display:grid;grid-template-columns:62px 1fr 46px 52px;gap:8px;align-items:center;padding:4px 0;border-bottom:1px dashed var(--line)}
+.view .nm{font-weight:700}.view .ct{color:var(--dim);font-size:10px}
+.meter{position:relative;height:8px;border-radius:4px;background:linear-gradient(90deg,#ff2e6a33,#2a3546 50%,#00ffa333);overflow:visible}
+.meter i{position:absolute;top:-3px;width:3px;height:14px;border-radius:2px;background:#fff;box-shadow:0 0 8px #fff}
+.meter:after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:#3b4e66}
+.bias{font-weight:800;font-size:11px;text-align:center;border-radius:3px;padding:1px 0}
+.bias.bull{color:#04060c;background:var(--up)}.bias.bear{color:#fff;background:var(--down)}.bias.neutral{color:var(--dim);border:1px solid var(--line2)}
+.headline{font-size:15px;font-weight:700;color:var(--txt);line-height:1.45;margin:4px 0 8px}
+.donut{width:120px;height:120px;border-radius:50%;position:relative;flex:none}
+.donut:after{content:"";position:absolute;inset:18px;border-radius:50%;background:#070b15}body.biz .donut:after{background:var(--panel)}
+.donut b{position:absolute;inset:0;display:grid;place-items:center;z-index:1;font-size:22px;text-align:center;line-height:1.1}
+.donut b small{display:block;font-size:10px;color:var(--dim);font-weight:400}
+.legend{display:flex;flex-direction:column;gap:4px;font-size:11.5px}
+.legend div{display:grid;grid-template-columns:12px 1fr auto;gap:6px;align-items:center}.legend i{width:10px;height:10px;border-radius:2px;display:block}
+/* ---------- workflow panorama ---------- */
+.wf{display:grid;grid-template-columns:repeat(8,minmax(140px,1fr));overflow-x:auto;padding-bottom:4px}
+.wfl{position:relative;border:1px solid var(--line2);border-radius:7px;padding:8px 9px;margin-right:18px;background:#0a0e15;min-height:150px}
+body.biz .wfl{background:#0b0b0b}
+.wfl:after{content:"➜";position:absolute;right:-16px;top:44%;color:var(--cy);font-size:12px;text-shadow:0 0 6px var(--cy)}
+.wfl:last-child:after{content:"↺";color:var(--warn)}
+.wfl.ok{border-color:#00ffa344}.wfl.bad{border-color:#ff2e6a88;box-shadow:0 0 12px #ff2e6a22 inset}.wfl.idle{opacity:.72}
+.wfl .n{font:10px var(--mono);color:var(--mute);letter-spacing:.08em;display:flex;align-items:center;gap:6px}
+.wfl b.t{display:block;font-size:13px;color:var(--txt);margin:2px 0 6px}
+.wfl .mx{display:flex;flex-direction:column;gap:2px;font-size:10.5px;color:var(--dim)}
+.wfl .mx div{display:flex;justify-content:space-between;gap:6px}.wfl .mx b{color:var(--txt)}
+.wfl .o{font-size:10px;color:var(--cy);margin-top:6px;border-top:1px dashed var(--line);padding-top:5px}
+/* ---------- team network ---------- */
+.net{position:relative;height:320px}
+.net svg{position:absolute;inset:0;width:100%;height:100%}
+.net .nd{position:absolute;transform:translate(-50%,-50%);text-align:center;font-size:11.5px;font-weight:700;white-space:nowrap;pointer-events:none}
+.net .nd small{display:block;font-weight:400;font-size:9.5px;color:var(--dim)}
+.flow{stroke-dasharray:4 6;animation:flow 2.4s linear infinite}@keyframes flow{to{stroke-dashoffset:-40}}
+.ping{transform-box:fill-box;transform-origin:center;animation:ping 2.2s ease-out infinite}@keyframes ping{0%{transform:scale(1);opacity:.8}100%{transform:scale(2.6);opacity:0}}
+/* ---------- market cards ---------- */
+.mcards{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}@media(max-width:760px){.mcards{grid-template-columns:1fr}}
+.mc{position:relative;cursor:pointer;border:1px solid var(--line2);border-radius:8px;padding:9px 12px 6px;background:linear-gradient(180deg,#0b1222,#080d18);transition:transform .15s,border-color .15s;overflow:hidden}
+body.biz .mc{background:#0b0b0b}
+.mc:hover{transform:translateY(-2px);border-color:var(--c)}
+.mc:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--c);box-shadow:0 0 12px var(--c)}
+.mc .hd{display:flex;align-items:center;gap:8px}.mc .hd b{color:var(--c);font-size:13px}.mc .hd .r{margin-left:auto}
+.mc .row1{display:flex;align-items:baseline;gap:10px;margin-top:3px}.mc .v{font-size:20px;font-weight:700}
+.mc canvas{height:48px;margin-top:4px}
+.mc .mk{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dim);margin-top:2px}
+/* ---------- debate ---------- */
+.seats{display:grid;grid-template-columns:1fr 1fr;gap:8px}@media(max-width:760px){.seats{grid-template-columns:1fr}}
+.seat{border:1px solid var(--line);border-radius:6px;padding:7px 9px;background:#0a0e14}body.biz .seat{background:#0b0b0b}
+.seat h4{margin:0 0 4px;font-size:11px;letter-spacing:.08em;display:flex;gap:6px;align-items:center}
+.seat.bull{border-color:#00ffa333}.seat.bull h4{color:var(--up)}.seat.bear{border-color:#ff2e6a33}.seat.bear h4{color:var(--down)}
+.seat.ana h4{color:var(--cy)}.seat.risk h4{color:var(--warn)}.seat.chair{grid-column:1/-1;border-color:#a46bff55;background:radial-gradient(600px 120px at 0 0,#a46bff18,transparent),#0a0e14}.seat.chair h4{color:var(--vi)}
+.seat ol,.seat ul{margin:0;padding-left:16px}.seat li{margin:2px 0;color:#b5c1d3;font-size:11.5px}body.biz .seat li{color:var(--ink)}
+.rnd{font:10px var(--mono);color:var(--mute);margin-top:4px}
+.ev{display:inline-block;font:9.5px var(--mono);color:var(--vi);border:1px solid #a46bff44;border-radius:3px;padding:0 4px;margin-left:3px;cursor:help;vertical-align:1px}
+.vw{font-weight:800;font-size:10px;padding:0 6px;border-radius:3px}.vw.s{color:#04060c;background:var(--up)}.vw.o{color:#fff;background:var(--down)}.vw.n{color:var(--dim);border:1px solid var(--line2)}
+/* ---------- terminal ---------- */
+.term{background:#05080e;border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:11px/1.65 var(--mono);height:100%;min-height:260px;overflow:auto}
+body.biz .term{background:#060606}
+.term div{display:grid;grid-template-columns:86px 46px 1fr;gap:6px}.term .t{color:var(--mute)}
+.term .k{text-align:center}
+.term .pass,.term .fill,.term .ok{color:var(--up)}.term .veto,.term .risk,.term .warn{color:var(--down)}.term .half{color:var(--warn)}
+.term .ai{color:var(--vi)}.term .job{color:#8a99ae}.term .signal,.term .rules{color:var(--cy)}.term .skip,.term .other{color:var(--dim)}
+.cursor{display:inline-block;width:8px;height:13px;background:var(--up);animation:blink 1s steps(1) infinite;vertical-align:-2px}@keyframes blink{50%{opacity:0}}
+/* ---------- gates matrix ---------- */
+.gm td,.gm th{text-align:center;padding:3px 3px}.gm td:first-child,.gm th:first-child{text-align:left}
+.gc{display:inline-block;width:22px;height:16px;border-radius:3px;font:800 9px/16px var(--mono);color:#04060c}
+.gc.t{background:var(--up);box-shadow:0 0 6px #00ffa355}.gc.f{background:var(--down);color:#fff}.gc.n{background:#1c2636;color:#6b7a90}
+body.biz .gc.t{box-shadow:none}
+/* ---------- trace ---------- */
+.trace .tr{display:grid;grid-template-columns:120px repeat(4,minmax(0,1fr));gap:4px;margin-bottom:5px;font-size:11px}
+.trace .hd{display:flex;flex-direction:column;justify-content:center;padding:2px 6px;border-left:3px solid var(--cy)}
+.trace .hd small{color:var(--mute);font-size:10px}
+.trace .st{border:1px solid var(--line2);border-radius:4px;padding:3px 6px;overflow:hidden}
+.trace .st small{display:block;font-size:9px;color:var(--mute)}.trace .st span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trace .st.on{border-color:#19e3ff55}.trace .st.win{border-color:#00ffa388;color:var(--up)}.trace .st.bad{border-color:#ff2e6a88;color:var(--down)}.trace .st.half{border-color:#ffb02088;color:var(--warn)}.trace .st.off{opacity:.35}
+/* ---------- misc ---------- */
+.bars .br{display:grid;grid-template-columns:92px 1fr 64px;gap:8px;align-items:center;font-size:11px;margin:4px 0}
+.bars .tr2{height:7px;border-radius:4px;background:#141b26;overflow:hidden}.bars .tr2 i{display:block;height:100%;background:linear-gradient(90deg,var(--cy),var(--vi))}
+.minutes{white-space:pre-wrap;color:#c6cbf5;font-size:12px;line-height:1.75}body.biz .minutes{color:var(--ink)}
+.hits{display:flex;gap:3px;flex-wrap:wrap;margin-top:6px}.hits i{width:12px;height:12px;border-radius:2px;display:block;background:#1c2636}.hits i.h{background:var(--up)}.hits i.m{background:var(--down)}
+.gap-list div{border-left:2px solid var(--warn);padding:2px 0 5px 8px;margin-bottom:5px;color:var(--dim)}
+.ksplit{display:flex;gap:16px;align-items:center}
 .search{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
-.search input,.search select{background:var(--bg);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:6px 10px;font:inherit;min-width:180px}
-.search button{background:none;border:1px solid var(--accent);color:var(--accent);border-radius:8px;padding:6px 14px;cursor:pointer;font:inherit}
-@media(max-width:920px){
-  header{flex-wrap:wrap;gap:10px 14px}
-  .brand{font-size:17px;letter-spacing:1px;white-space:nowrap}
-  nav{margin-left:0}
-  main{padding:14px}
-}
+.search input,.search select{background:var(--bg);border:1px solid var(--line2);color:var(--txt);border-radius:6px;padding:6px 10px;font:inherit;min-width:180px}
+.search button{background:none;border:1px solid var(--cy);color:var(--cy);border-radius:6px;padding:6px 14px;cursor:pointer;font:inherit}
+/* classic blocks reused by the Saxo panel */
+.row{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.card{background:linear-gradient(180deg,#09101d,#070b15);border:1px solid var(--line);border-radius:3px;padding:12px;min-width:0;overflow-x:auto}
+body.biz .card{background:var(--panel);border-radius:8px}
+.card h3{margin:0 0 8px;font-size:11px;font-weight:700;color:#8fb3d9;letter-spacing:.12em}
+.desk{cursor:pointer}.desk:hover{border-color:var(--cy)}
+footer{padding:10px 14px 16px;color:var(--mute);font-size:10.5px;display:flex;gap:14px;flex-wrap:wrap}
+.still *,.still *:before,.still *:after{animation:none!important;transition:none!important}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+@media(max-width:920px){.top{gap:10px 14px}.huge{font-size:30px}}
 </style>
 </head>
 <body>
-<header>
-  <div class="brand">凡人修仙交易系统</div>
-  <span class="badge" id="mode">模拟盘</span>
-  <span class="badge demo" id="demo" hidden>演示数据</span>
-  <nav id="nav"></nav>
+<div class="gridbg"></div>
+<div class="top">
+  <div class="brand"><div class="logo"></div><div><b>凡人修仙交易系统</b><small>四市场 AI 交易台 · 仅模拟盘</small></div></div>
+  <div class="kv"><span>系统</span><b id="k_sys">—</b></div>
+  <div class="kv"><span>开市</span><b id="k_open">—</b></div>
+  <div class="kv"><span>今日 AI 调用</span><b id="k_ai">—</b></div>
+  <div class="kv"><span>7 天 AI 把关</span><b id="k_gate">—</b></div>
+  <div class="kv"><span>告警</span><b id="k_alert">—</b></div>
   <div class="sp"></div>
-  <span class="sub" id="gen"></span>
-  <button id="theme"></button>
-</header>
+  <span class="tagx" id="mode">模拟盘</span>
+  <span class="tagx demo" id="demo" hidden>演示数据 DEMO</span>
+  <button class="tbtn" id="theme" type="button"></button>
+  <button class="tbtn" id="fx" type="button"></button>
+  <div class="kv" style="text-align:right"><span>北京时间 · <i id="gen" style="font-style:normal"></i></span><b class="clock" id="clock">—</b></div>
+</div>
+<div class="ticker" id="ticker"><span class="tk"><span class="live">● LIVE</span></span></div>
+<nav id="nav"></nav>
 <main id="main"><div class="empty">读取中…</div></main>
-<footer>只看不操作。行情与账务来自本机数据库，Saxo 面板为券商 SIM 只读快照；每 15 秒刷新，标签页在后台时暂停。</footer>
+<footer><span>只看不操作：行情与账务来自本机数据库，AI 面板只读取系统已经写下的记录。</span><span>Saxo 面板为券商 SIM 只读快照。</span><span>每 15 秒刷新，标签页在后台时暂停。</span></footer>
 <script>
 "use strict";
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const pct=v=>v==null?"—":(v>=0?"+":"")+(v*100).toFixed(2)+"%";
+const pct=v=>v==null||isNaN(v)?"—":(v>=0?"+":"")+(v*100).toFixed(2)+"%";
 const cls=v=>v==null?"":v>=0?"up":"down";
-const money=(v,c)=>v==null?"—":Number(v).toLocaleString("zh-CN",{maximumFractionDigits:0})+" "+esc(c||"");
+const money=(v,c)=>v==null?"—":Number(v).toLocaleString("zh-CN",{maximumFractionDigits:0})+(c?" "+esc(c):"");
+const hm=t=>t?esc(String(t).slice(5,16).replace("T"," ")):"—";
+const ago=t=>{if(!t)return null;const m=(Date.now()-new Date(t).getTime())/60000;return m<1?"刚刚":m<60?Math.round(m)+" 分钟前":m<1440?Math.round(m/60)+" 小时前":Math.round(m/1440)+" 天前"};
 const JOB={preflight:"开盘前预检",open_buy:"开盘下单",intraday_exit:"盘中出场",evening_scan:"收盘后扫描",calendar:"交易日历",equity:"收盘记权益",roll:"换月检查",research:"招式过关卡"};
 const TIER={formal:"正式",observation:"观察",rejected:"未过关"};
 const ST={ok:"完成",running:"进行中",failed:"失败",missed:"错过"};
 const SIDE={buy:"买",sell:"卖"};
-const SIM_TAB="Saxo 模拟";
+const MZ={cn_a:"A股",hk:"港股",us:"美股",futures_cn:"国内期货",comex:"COMEX",all:"全市场"};
+const BIAS={bull:"偏多",bear:"偏空",neutral:"中性"};
+const MODE={paper:"模拟盘",shadow:"影子"};
+const VERD={pass:["AI 放行","win","var(--up)"],half:["缺反方·减半","half","var(--warn)"],fallback:["AI 不可用·规则半仓","half","#c98a1a"],veto:["AI 否决","bad","var(--down)"],
+  risk:["风控拒绝","bad","#ff7aa0"],rules:["规则放行","on","var(--cy)"],signal:["进场信号","on","#3b82f6"],skip:["跳过","off","#435064"],other:["其他","off","#2a3546"]};
+const DESKC={"A 股":"#ff4d6d","港股":"#19e3ff","美股":"#a46bff","贵金属与期货":"#e8c26a"};
+const SIM_TAB="Saxo 模拟", AI_TAB="AI 工作台";
 
 let snap=null, sim=null, tab=localStorage.getItem("fanren_tab")||"总览", lastBody="";
 function setTheme(t){document.body.classList.toggle("biz",t==="biz");$("#theme").textContent=t==="biz"?"切换霓虹":"切换商务";localStorage.setItem("fanren_theme",t)}
+function setFx(still){document.body.classList.toggle("still",still);$("#fx").textContent=still?"▶ 开启动效":"⏸ 暂停动效";localStorage.setItem("fanren_fx",still?"still":"on")}
 const q=new URLSearchParams(location.search);
 setTheme(location.pathname==="/biz"?"biz":location.pathname==="/neon"||q.has("neon")?"neon":(localStorage.getItem("fanren_theme")||"neon"));
-$("#theme").onclick=()=>{setTheme(document.body.classList.contains("biz")?"neon":"biz");draw()};
+setFx(localStorage.getItem("fanren_fx")==="still");
+$("#theme").onclick=()=>{setTheme(document.body.classList.contains("biz")?"neon":"biz");render()};
+$("#fx").onclick=()=>setFx(!document.body.classList.contains("still"));
+function tickClock(){$("#clock").textContent=new Date().toLocaleTimeString("zh-CN",{timeZone:"Asia/Shanghai",hour12:false})}
+tickClock();setInterval(tickClock,1000);
+
+const allMarkets=()=>snap.desks.flatMap(d=>d.markets.map(m=>({...m,desk:d.name})));
+const AI=()=>snap.ai||{};
+const P=(title,en,body,extra="",cls2="")=>`<section class="p ${cls2}"><h3>${title}${en?` <em>${en}</em>`:""}${extra?`<span class="r">${extra}</span>`:""}</h3><div class="body">${body}</div></section>`;
+const evChips=ids=>(ids||[]).map(id=>{const e=(AI().research||{}).evidence||{};const lab=(e[id]||{}).label||"";return `<span class="ev" title="${esc(lab)}">${esc(id)}</span>`}).join("");
 
 function nav(){
-  const tabs=["总览",...snap.desks.map(d=>d.name),SIM_TAB];
+  const tabs=["总览",AI_TAB,...snap.desks.map(d=>d.name),SIM_TAB];
   if(!tabs.includes(tab))tab="总览";
-  $("#nav").innerHTML=tabs.map(t=>`<button class="${t===tab?"on":""}" data-t="${esc(t)}">${esc(t)}</button>`).join("");
+  const badge=t=>{const d=snap.desks.find(x=>x.name===t);return d?`<small>${d.open?"● 交易中":"休市"}</small>`:""};
+  $("#nav").innerHTML=tabs.map(t=>`<button class="${t===tab?"on":""}" data-t="${esc(t)}">${esc(t)}${badge(t)}</button>`).join("");
   $("#nav").querySelectorAll("button").forEach(b=>b.onclick=()=>go(b.dataset.t));
 }
-function go(t){tab=t;localStorage.setItem("fanren_tab",t);render()}
+function go(t){tab=t;localStorage.setItem("fanren_tab",t);render();window.scrollTo(0,0)}
 
+function header(){
+  const a=AI(), ms=allMarkets(), u=a.usage||{}, c=(a.verdicts||{}).counts||{};
+  const hb=a.heartbeat, mins=hb?(Date.now()-new Date(hb).getTime())/60000:null;
+  $("#k_sys").innerHTML=hb==null?`<span class="dim">调度器未上报</span>`:mins<15?`<span class="up">● 运行中</span> <span class="dim" style="font-size:10px">${esc(ago(hb))}</span>`:`<span class="down">● 心跳 ${esc(ago(hb))}</span>`;
+  $("#k_open").innerHTML=`<span class="${ms.some(m=>m.open)?"up":"dim"}">${ms.filter(m=>m.open).length}</span><span class="dim"> / ${ms.length} 个市场</span>`;
+  $("#k_ai").innerHTML=u.calls?`${esc(u.ok)}<span class="dim">/${esc(u.calls)} 成功</span>`:`<span class="dim">无</span>`;
+  const passed=(c.pass||0)+(c.half||0)+(c.fallback||0);
+  $("#k_gate").innerHTML=`<span class="up">放 ${passed}</span> · <span class="down">否 ${c.veto||0}</span> · <span class="warn">拒 ${c.risk||0}</span>`;
+  const al=(a.alerts||[]).length;
+  $("#k_alert").innerHTML=al?`<span class="down">${al} 条未恢复</span>`:`<span class="up">无</span>`;
+}
+
+function ticker(){
+  const a=AI(), items=[`<span class="live">● LIVE</span>`];
+  allMarkets().forEach(m=>items.push(`<span><span class="dot ${m.open?"open":""}"></span><b>${esc(m.name)}</b> ${esc(m.local_time)} · ${money(m.equity,m.currency)} <span class="${cls(m.day_change)}">${pct(m.day_change)}</span></span>`));
+  const r=a.research;
+  if(r){items.push(`<span>投研 ${esc(r.day)}：<b>${esc(r.headline)}</b></span>`);
+    (r.markets||[]).forEach(v=>items.push(`<span>${esc(MZ[v.market]||v.market)} <b class="${v.bias==="bull"?"up":v.bias==="bear"?"down":"dim"}">${esc(BIAS[v.bias]||v.bias)}</b> P(涨)=${Math.round((v.p_up_7d||0)*100)}%</span>`))}
+  allMarkets().forEach(m=>{const f=m.futures;if(f){if(f.gold_silver)items.push(`<span>${esc(m.name)} 金银比 <b>${esc(f.gold_silver)}</b></span>`);
+    const mains=Object.entries(f.mains||{}).map(([k,v])=>`${esc(k)}→${esc(v)}`).join(" ");if(mains)items.push(`<span>主力 <b>${mains}</b></span>`)}});
+  const last=((a.verdicts||{}).recent||[])[0];
+  if(last)items.push(`<span>最新决策 ${hm(last.ts)} ${esc(last.symbol)} → <b>${esc(VERD[last.verdict][0])}</b></span>`);
+  const html=items.join("");
+  $("#ticker").innerHTML=`<span class="tk">${html}${html}</span>`;
+}
+
+/* ---------- curves ---------- */
+function currencyCurves(){
+  const out={};
+  allMarkets().forEach(m=>{const c=out[m.currency]||(out[m.currency]={});(m.curve||[]).forEach(([d,v])=>c[d]=(c[d]||0)+v)});
+  return Object.fromEntries(Object.entries(out).map(([k,v])=>[k,Object.entries(v).sort((a,b)=>a[0]<b[0]?-1:1)]));
+}
+function drawdown(pts){let hi=-Infinity,dd=0;pts.forEach(([,v])=>{hi=Math.max(hi,v);dd=Math.min(dd,v/hi-1)});return pts.length?dd:null}
+const ret=pts=>pts.length>1?pts[pts.length-1][1]/pts[0][1]-1:null;
+
+/* ---------- overview ---------- */
+function heroWallet(){
+  const cc=currencyCurves();
+  const rows=snap.totals.length?snap.totals.map(t=>`<div class="ccy">${esc(t.currency)}</div><div><div class="huge ${cls(t.change)}" style="font-size:${snap.totals.length>2?30:40}px">${money(t.equity)}</div>
+    <div class="sub">今日 <b class="${cls(t.change)}">${pct(t.change)}</b> · 60 天 <b class="${cls(ret(cc[t.currency]||[]))}">${pct(ret(cc[t.currency]||[]))}</b> · 最大回撤 <b class="down">${pct(drawdown(cc[t.currency]||[]))}</b></div>
+    <canvas data-ccy="${esc(t.currency)}" style="height:38px;margin-top:3px"></canvas></div>`).join(""):`<div class="ccy">—</div><div class="empty">还没有权益记录</div>`;
+  const gates=AI().gates||[];
+  const formal=gates.filter(g=>g.tier==="formal").length, obs=gates.filter(g=>g.tier==="observation").length;
+  const th=allMarkets().reduce((n,m)=>n+((m.futures||{}).theses||[]).length,0);
+  return `<div class="wallet"><div class="lbl">钱包 WALLET · 各币种分开记，不跨币种相加</div><div class="cur">${rows}</div>
+    <div class="tiles"><div class="tile"><span>正式招式</span><b class="up">${formal}</b></div><div class="tile"><span>观察招式</span><b class="warn">${obs}</b></div><div class="tile"><span>在跑论点</span><b class="vi">${th}</b></div></div></div>`;
+}
+function viewRows(views){
+  return (views||[]).map(v=>`<div class="view"><span class="nm">${esc(MZ[v.market]||v.market)}</span>
+    <div><div class="meter"><i style="left:calc(${Math.round((v.p_up_7d??.5)*100)}% - 1px)"></i></div><div class="ct" title="${esc(v.claim)}">${esc(v.claim)}</div></div>
+    <span class="num" style="text-align:right">${Math.round((v.p_up_7d??.5)*100)}%</span><span class="bias ${esc(v.bias)}">${esc(BIAS[v.bias]||v.bias)}</span></div>`).join("");
+}
+function heroResearch(){
+  const r=AI().research, sc=AI().scores||{};
+  if(!r)return `<div><div class="lbl">今日 AI 研判 RESEARCH DESK</div><div class="empty">投研团队还没有出报告（每个 A 股交易日早会前运行一次）</div></div>`;
+  return `<div><div class="lbl">今日 AI 研判 · ${esc(r.day)} · 分析员 → 多空两轮辩论 → 研究主管裁决</div>
+    <div class="headline">${esc(r.headline)}</div>${viewRows(r.markets)}
+    <div class="sub" style="margin-top:6px">横条 = 7 天后上涨概率（中线 50%）。战绩：已打分 <b>${esc(sc.scored||0)}</b> 次，命中率 <b>${sc.hit_rate==null?"—":Math.round(sc.hit_rate*100)+"%"}</b>，Brier <b>${sc.brier==null?"—":sc.brier.toFixed(3)}</b>（越低越准）</div></div>`;
+}
+function donut(c){
+  const keys=["pass","half","fallback","rules","veto","risk","skip","signal","other"];
+  const tot=keys.reduce((n,k)=>n+(c[k]||0),0);
+  let acc=0;const stops=tot?keys.filter(k=>c[k]).map(k=>{const a=acc/tot*360;acc+=c[k];return `${VERD[k][2]} ${a}deg ${acc/tot*360}deg`}).join(","):"#1c2636 0 360deg";
+  const leg=keys.filter(k=>c[k]).map(k=>`<div><i style="background:${VERD[k][2]}"></i><span>${VERD[k][0]}</span><b>${c[k]}</b></div>`).join("")||`<div class="empty">7 天内没有提案</div>`;
+  return `<div class="ksplit"><div class="donut" style="background:conic-gradient(${stops})"><b>${tot}<small>7 天提案</small></b></div><div class="legend" style="flex:1">${leg}</div></div>`;
+}
+function heroGate(){
+  const v=AI().verdicts||{counts:{}};
+  return `<div><div class="lbl">AI 把关 GATEKEEPER · 投资经理只能放行 / 半仓 / 否决，风控程序最后把关</div><div style="margin-top:10px">${donut(v.counts)}</div>
+    <div class="sub" style="margin-top:8px">缺反方意见或反证条件的提案自动半仓；AI 不能加仓、不能改止损。</div></div>`;
+}
+function workflows(){
+  const w=AI().workflows||[];
+  const dot={ok:"ok",bad:"bad",idle:""};
+  return `<div class="wf">${w.map(s=>`<div class="wfl ${esc(s.status)}"><div class="n"><span class="dot ${dot[s.status]||""}"></span>${String(s.n).padStart(2,"0")} · ${esc(s.en)}</div>
+    <b class="t">${esc(s.name)}</b><div class="mx">${s.metrics.map(([k,v])=>`<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div><div class="o">→ ${esc(s.out)}</div></div>`).join("")}</div>`;
+}
+function network(){
+  const roles=Object.fromEntries(((AI().usage||{}).roles||[]).map(r=>[r.role,r]));
+  const wf=Object.fromEntries((AI().workflows||[]).map(s=>[s.en,s]));
+  const N=[["行情分析员",12,22,"#19e3ff","看价格与招式"],["基本面分析员",12,62,"#19e3ff","拆财报与公告"],["多方研究员",38,14,"#00ffa3","两轮辩论"],["空方研究员",38,70,"#ff2e6a","两轮辩论"],
+    ["研究主管",60,42,"#a46bff","裁决 · 出报告"],["投资经理",82,22,"#e8c26a","放行/半仓/否决"],["主席",82,62,"#a46bff","多方·反方·风险→综合"],["程序风控",60,88,"#ffb020","0.4% · 熔断"],["执行器",88,88,"#00ffa3","限价 · 不追"]];
+  const pos=Object.fromEntries(N.map(n=>[n[0],n]));
+  const E=[["行情分析员","多方研究员"],["行情分析员","空方研究员"],["基本面分析员","多方研究员"],["基本面分析员","空方研究员"],["多方研究员","研究主管"],["空方研究员","研究主管"],
+    ["研究主管","投资经理"],["投资经理","主席"],["投资经理","程序风控"],["主席","程序风控"],["程序风控","执行器"]];
+  const live=n=>n==="程序风控"?(wf.RISK||{}).status!=="idle":n==="执行器"?(wf.EXEC||{}).status==="ok":!!roles[n];
+  const lines=E.map(([a,b])=>{const A=pos[a],B=pos[b],on=live(a)&&live(b);return `<line x1="${A[1]}" y1="${A[2]}" x2="${B[1]}" y2="${B[2]}" stroke="${on?A[3]:"#1a3350"}" stroke-width="${on?1.6:1}" vector-effect="non-scaling-stroke" class="${on?"flow":""}" opacity="${on?.85:.6}"/>`}).join("");
+  const nodes=N.map(([n,x,y,c,d])=>{const r=roles[n],on=live(n);
+    const st=r?`${r.ok}/${r.calls} 次${r.calls>r.ok?' · <span class="down">失败 '+(r.calls-r.ok)+'</span>':""}`:esc(d);
+    return `<div class="nd" style="left:${x}%;top:${y}%;color:${on?c:"#5a6b82"}"><span style="display:block;margin:0 auto 3px;width:12px;height:12px;border-radius:50%;background:${on?c:"#1c2636"};box-shadow:${on?`0 0 12px ${c}`:"none"};position:relative">${on?`<span class="ping" style="position:absolute;inset:0;border-radius:50%;border:1px solid ${c}"></span>`:""}</span>${esc(n)}<small>${st}</small></div>`}).join("");
+  return `<div class="net"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${lines}</svg>${nodes}</div>
+    <div class="sub">亮起 = 过去 24 小时有这个角色的 AI 调用记录（或程序在跑）；数字是成功 / 总调用。</div>`;
+}
+function marketCards(){
+  const views=Object.fromEntries((((AI().research)||{}).markets||[]).map(v=>[v.market,v]));
+  return `<div class="mcards">${snap.desks.map(d=>`<div class="mc" data-desk="${esc(d.name)}" style="--c:${DESKC[d.name]||"var(--cy)"}">
+    <div class="hd"><b>${esc(d.name)}</b><span class="pill ${d.open?"ok":""}">${d.open?"交易中":"休市"}</span><span class="r dim">查看 →</span></div>
+    ${d.markets.map(m=>{const v=views[m.id];return `<div class="row1"><span class="v">${money(m.equity,m.currency)}</span><span class="${cls(m.day_change)}">${pct(m.day_change)}</span></div>
+      <div class="mk"><span class="dot ${m.open?"open":""}"></span>${esc(m.name)} · 当地 ${esc(m.local_time)}
+        ${m.preflight?`<span class="pill ${m.preflight.ok?"ok":"bad"}">${m.preflight.ok?"预检通过":"预检未过"}</span>`:`<span class="pill">未预检</span>`}
+        ${v?`<span class="bias ${esc(v.bias)}" style="padding:0 6px">${esc(BIAS[v.bias])}</span>`:""}</div>
+      <canvas data-curve="${esc(m.id)}"></canvas>`}).join("")}</div>`).join("")}</div>`;
+}
+function seatList(items){return items&&items.length?`<ol>${items.map(p=>`<li>${esc(p.claim)}${evChips(p.evidence)}</li>`).join("")}</ol>`:`<div class="mute">（这一轮没有留下有证据的论点）</div>`}
+function debate(full){
+  const r=AI().research;
+  if(!r)return `<div class="empty">还没有辩论记录。投研团队运行后，这里会显示分析员发现、多空两轮辩论和研究主管的裁决。</div>`;
+  const an=r.analysts||{};
+  const rounds=side=>(r[side]||[]).map((rnd,i)=>`<div class="rnd">第 ${i+1} 轮</div>${seatList(rnd)}`).join("")||`<div class="mute">无</div>`;
+  const chair=`<div class="seat chair"><h4>研究主管 · 裁决 <span class="dim" style="font-weight:400">${esc(r.created?String(r.created).slice(0,16).replace("T"," "):"")}</span></h4>
+    <div class="headline" style="font-size:13.5px;margin:2px 0 6px">${esc(r.headline)}</div>
+    <div class="sub">多方最有力：<span class="up">${esc(r.bull_best||"—")}</span></div><div class="sub">空方最有力：<span class="down">${esc(r.bear_best||"—")}</span></div>
+    <div class="sub" style="margin-top:4px">没有证据编号被删掉的结论 <b class="warn">${esc(r.dropped||0)}</b> 条 · 引用证据 ${Object.keys(r.evidence||{}).length}/${esc(r.evidence_total||0)} 条${r.rule_idea?` · 新规则想法进练习簿：<b class="cy">${esc(r.rule_idea)}</b>`:""}</div></div>`;
+  if(!full)return `<div class="seats"><div class="seat bull"><h4>▲ 多方 BULL</h4>${seatList((r.bull||[]).slice(-1)[0])}</div><div class="seat bear"><h4>▼ 空方 BEAR</h4>${seatList((r.bear||[]).slice(-1)[0])}</div>${chair}</div>`;
+  return `<div class="seats"><div class="seat ana"><h4>◆ 行情分析员</h4>${seatList(an.market)}</div><div class="seat ana"><h4>◆ 基本面与公告分析员</h4>${seatList(an.fundamental)}</div>
+    <div class="seat bull"><h4>▲ 多方研究员</h4>${rounds("bull")}</div><div class="seat bear"><h4>▼ 空方研究员</h4>${rounds("bear")}</div>${chair}
+    ${(r.points||[]).length||(r.risks||[]).length?`<div class="seat"><h4 class="cy">要点</h4>${seatList(r.points)}</div><div class="seat risk"><h4>风险</h4>${seatList(r.risks)}</div>`:""}</div>`;
+}
+function terminal(){
+  const log=AI().log||[];
+  const K={pass:"放行",half:"半仓",fallback:"兜底",veto:"否决",risk:"风控",skip:"跳过",rules:"规则",signal:"信号",other:"决策",fill:"成交",job:"任务",ai:"AI",warn:"警告",ok:"恢复"};
+  return `<div class="term">${log.length?log.map(e=>`<div class="${esc(e.kind)}"><span class="t">${hm(e.ts)}</span><span class="k">[${esc(K[e.kind]||e.kind)}]</span><span>${esc(e.text)}</span></div>`).join(""):`<div><span class="t">--</span><span></span><span class="mute">还没有事件</span></div>`}<div><span></span><span></span><span><span class="cursor"></span></span></div></div>`;
+}
+function gateMatrix(market){
+  let g=AI().gates||[]; if(market)g=g.filter(x=>x.market===market);
+  if(!g.length)return `<div class="empty">练习簿还没有试验记录</div>`;
+  return `<table class="gm"><tr><th>招式</th>${["G1","G2","G3","G4","G5","G6","G7","G8"].map(c=>`<th>${c}</th>`).join("")}<th>级别</th></tr>${g.map(x=>`<tr><td>${market?"":`<span class="dim">${esc(MZ[x.market]||x.market)}</span> `}${esc(x.name)}</td>
+    ${x.gates.map(c=>`<td><span class="gc ${c.passed===true?"t":c.passed===false?"f":"n"}" title="${esc(c.code+" "+(c.name||"")+"："+(c.value??"未运行")+(c.rule?"（"+c.rule+"）":""))}">${c.passed===true?"✓":c.passed===false?"✕":"·"}</span></td>`).join("")}
+    <td><span class="pill ${esc(x.tier)}">${esc(TIER[x.tier]||x.tier)}</span></td></tr>`).join("")}</table>
+    <div class="sub" style="margin-top:6px">G1 无未来数据 · G2 交易量 · G3 成本 · G4 保留集（只跑一次）· G5 前推 · G6 显著性 · G7 多重试验 · G8 随机进场基准。悬停看数值。</div>`;
+}
+function traceRows(market){
+  let rows=(AI().verdicts||{}).recent||[]; if(market)rows=rows.filter(r=>r.market===market);
+  if(!rows.length)return `<div class="empty">还没有决策记录</div>`;
+  return `<div class="trace">${rows.map(r=>{const v=VERD[r.verdict]||VERD.other;
+    const ai=r.verdict==="veto"?["bad","AI 否决"]:r.verdict==="half"?["half","放行·缺反方减半"]:r.verdict==="fallback"?["half","AI 不可用·规则半仓"]:r.verdict==="pass"?["win","AI 放行"]:r.verdict==="rules"?["on","规则放行（AI 未参与）"]:r.mode==="shadow"?["off","影子不复核"]:["off","—"];
+    const risk=r.verdict==="risk"?["bad","拒绝"]:r.verdict==="skip"?["off","跳过"]:["pass","half","fallback","rules","signal"].includes(r.verdict)?["win","进场前通过"]:["off","—"];
+    const ex=["pass","half","fallback","rules","signal"].includes(r.verdict)?["on",r.mode==="shadow"?"影子记账":"进模拟盘队列"]:["off","不执行"];
+    const why=String(r.reason||"").split("｜")[0];
+    return `<div class="tr"><div class="hd" style="border-left-color:${v[2]}"><b>${esc(r.symbol)} <span class="${r.side==1?"up":"down"}">${r.side==1?"多":"空"}</span></b><small>${hm(r.ts)} · ${esc(MZ[r.market]||r.market)}</small></div>
+      <div class="st on"><small>① 信号 · ${esc(r.team)}</small><span>${esc(r.setup)}</span></div>
+      <div class="st ${ai[0]}" title="${esc(r.reason)}"><small>② 投资经理</small><span>${esc(ai[1])}${why&&r.verdict!=="risk"&&r.verdict!=="skip"?" · "+esc(why):""}</span></div>
+      <div class="st ${risk[0]}" title="${esc(r.reason)}"><small>③ 风控</small><span>${esc(risk[1])}${(r.verdict==="risk"||r.verdict==="skip")&&r.reason?" · "+esc(r.reason):""}</span></div>
+      <div class="st ${ex[0]}"><small>④ 执行 · ${esc(MODE[r.mode]||r.mode)}</small><span>${esc(ex[1])}</span></div></div>`}).join("")}</div>`;
+}
 function overview(){
-  const tot=snap.totals.map(t=>`<div class="card"><h3>总权益 · ${esc(t.currency)}</h3><div class="big">${money(t.equity,t.currency)}</div><div class="${cls(t.change)}">今日 ${pct(t.change)}</div></div>`).join("");
-  const desks=snap.desks.map(d=>{
-    const ms=d.markets.map(m=>`<div style="margin-top:8px"><span class="dot ${m.open?"open":""}"></span>${esc(m.name)}
-      <span class="sub">${m.open?"交易中":m.trading_day?"休市时段":"非交易日"} · 当地 ${esc(m.local_time)}</span>
-      <div><b>${money(m.equity,m.currency)}</b> <span class="${cls(m.day_change)}">${pct(m.day_change)}</span></div>
-      <canvas data-curve="${esc(m.id)}"></canvas></div>`).join("");
-    return `<div class="card desk" data-desk="${esc(d.name)}"><h3>${esc(d.name)}</h3>${ms}</div>`}).join("");
-  return `<div class="row">${tot}</div><div class="row rowtop">${desks}</div><div class="row">${simCard()}</div>`;
+  const a=AI();
+  return `<section class="p sweep"><h3>驾驶舱 <em>COCKPIT · 钱包 · 今日研判 · AI 把关</em><span class="r dim">${esc(snap.mode)} · 更新 ${esc(String(snap.generated).slice(11,19))} UTC</span></h3>
+      <div class="body"><div class="hero">${heroWallet()}${heroResearch()}${heroGate()}</div></div></section>
+    ${P("工作流全景","WORKFLOWS · 8 个环节：情报 → 研究 → 关卡 → 签署 → 决策 → 风控 → 执行 → 复盘，复盘回到情报形成闭环",workflows(),`<span class="dim">数字都来自系统记录</span>`)}
+    <div class="g"><div class="c5">${P("AI 团队网络","谁在干活 · 证据怎么流动",network())}</div>
+      <div class="c7">${P("四个市场","点卡片进入市场页",marketCards())}</div></div>
+    <div class="g"><div class="c7">${P("多空辩论","DEBATE · 最后一轮 + 主管裁决",debate(false),`<a href="#" class="cy" id="go_ai">看完整辩论 →</a>`)}</div>
+      <div class="c5" style="display:flex">${P("系统日志","AGENT LOG · 决策 · AI 调用 · 任务 · 成交 · 告警",terminal(),"","").replace('class="p "','class="p" style="flex:1"')}</div></div>
+    <div class="g"><div class="c7">${P("决策流水线","THE TRACE · 每笔提案从信号到执行一行看完",traceRows())}</div>
+      <div class="c5">${P("八道关卡","GATES · 每个招式的过关情况",gateMatrix())}</div></div>`;
+}
+
+/* ---------- AI workbench ---------- */
+function council(){
+  const c=AI().council||[];
+  if(!c.length)return `<div class="empty">还没有议事记录。每笔模拟盘提案会请多方、反方、账户风险三位研究员各写意见，再由主席综合（只写意见，不能下单）。</div>`;
+  const vw=v=>v==="支持"?"s":v==="反对"?"o":"n";
+  return c.map(x=>`<div style="margin-bottom:10px"><div class="sub" style="margin-bottom:4px"><b style="color:var(--txt)">${esc(x.symbol||"—")} <span class="${x.side==1?"up":"down"}">${x.side==1?"多":"空"}</span></b> ${esc(x.setup||"")} · ${hm(x.ts)} · 结果 <b>${esc(x.action||"—")}</b> ${x.completed?"":'<span class="pill warn">议事中</span>'}</div>
+    <div class="seats">${(x.opinions||[]).map(o=>`<div class="seat ${o.role==="主席"?"chair":o.role.includes("风险")?"risk":o.role.includes("反方")?"bear":"bull"}"><h4>${esc(o.role)} ${o.view?`<span class="vw ${vw(o.view)}">${esc(o.view)}</span>`:`<span class="pill">${esc(o.status)}</span>`}</h4>
+      <div class="sub" style="color:var(--ink)">${esc(o.reason||"—")}</div>${o.invalidation?`<div class="sub">反证：${esc(o.invalidation)}</div>`:""}</div>`).join("")||`<div class="mute">意见还没收齐</div>`}</div></div>`).join("");
+}
+function usageBars(){
+  const u=AI().usage||{}, r=u.roles||[];
+  if(!r.length)return `<div class="empty">过去 24 小时没有 AI 调用（AI 未配置时系统按规则运行）</div>`;
+  const mx=Math.max(...r.map(x=>x.calls));
+  return `<div class="tiles" style="margin:0 0 8px"><div class="tile"><span>调用</span><b>${esc(u.calls)}</b></div><div class="tile"><span>成功</span><b class="${u.ok<u.calls?"warn":"up"}">${esc(u.ok)}</b></div><div class="tile"><span>tokens</span><b>${Number(u.tokens||0).toLocaleString()}</b></div></div>
+    <div class="bars">${r.map(x=>`<div class="br"><span>${esc(x.role)}</span><div class="tr2"><i style="width:${x.calls/mx*100}%"></i></div><span class="num">${esc(x.ok)}/${esc(x.calls)}${x.ok<x.calls?' <span class="down">✕</span>':""}</span></div>`).join("")}</div>`;
+}
+function record(){
+  const s=AI().scores||{}, rows=(s.rows||[]).slice().reverse();
+  const ideas=AI().ideas||[];
+  const IS={queued:["排队","warn"],tested:["已检验","ok"]};
+  return `<div class="tiles" style="margin:0"><div class="tile"><span>已打分</span><b>${esc(s.scored||0)}</b></div><div class="tile"><span>方向命中</span><b class="up">${s.hit_rate==null?"—":Math.round(s.hit_rate*100)+"%"}</b></div><div class="tile"><span>Brier</span><b>${s.brier==null?"—":s.brier.toFixed(3)}</b></div></div>
+    <div class="hits" title="每格一次 7 天后打分：绿=说对方向，红=说错，灰=还没到期">${rows.map(r=>`<i class="${r.hit==null?"":r.hit?"h":"m"}" title="${esc(r.day+" "+(MZ[r.market]||r.market)+" "+(BIAS[r.bias]||r.bias))}"></i>`).join("")||'<span class="mute">还没有打分</span>'}</div>
+    <div class="lbl" style="margin-top:10px">规则想法队列 · 必须过八道关卡</div>
+    ${ideas.length?`<table>${ideas.map(i=>`<tr><td>${esc(MZ[i.market]||i.market)}</td><td>${esc(i.setup)}@${esc(i.period)}</td><td><span class="pill ${(IS[i.status]||["",""])[1]}">${esc((IS[i.status]||[i.status])[0])}</span></td><td class="wrap sub">${esc(i.result||i.why)}</td></tr>`).join("")}</table>`:`<div class="empty">队列为空</div>`}`;
+}
+function minutes(){
+  const m=AI().meeting;
+  return m?`<div class="sub" style="margin-bottom:6px">${esc(m.day)} · 记录于 ${hm(m.created)}</div><div class="minutes">${esc(m.body)}</div>`:`<div class="empty">还没有早会记录（A 股交易日早上，投研报告之后生成）</div>`;
+}
+function gaps(){
+  const a=AI(), g=[];
+  g.push(["情绪温度","A 股情绪周期六阶段的算法已经在代码里，但还没有把每天的结果存进数据库，所以这里不显示温度计。"]);
+  if(!a.research)g.push(["投研报告","还没有报告：需要 AI 中转接口配置好，且投研任务跑过一次。"]);
+  if(!(a.council||[]).length)g.push(["议事（多方 / 反方 / 风险 / 主席）","还没有议事记录：模拟盘出现提案后才会有。"]);
+  if(!(a.usage||{}).calls)g.push(["AI 调用","过去 24 小时没有调用记录。"]);
+  if(!a.meeting)g.push(["早会纪要","还没有早会记录。"]);
+  return `<div class="gap-list">${g.map(([k,v])=>`<div><b class="warn">${esc(k)}</b> · ${esc(v)}</div>`).join("")}</div>`;
+}
+function evidenceList(){
+  const e=((AI().research)||{}).evidence||{};const ks=Object.keys(e);
+  return ks.length?`<table>${ks.map(k=>`<tr><td><span class="ev">${esc(k)}</span></td><td class="wrap">${esc(e[k].label)}</td><td class="sub">${esc(e[k].source)}</td></tr>`).join("")}</table>`:`<div class="empty">没有引用的证据</div>`;
+}
+function aiTab(){
+  return `${P("工作流全景","WORKFLOWS",workflows())}
+    <div class="g"><div class="c7">${P("多空辩论 · 完整记录","分析员 → 多方 / 空方两轮 → 研究主管；每条结论都带证据编号，悬停看出处",debate(true))}</div>
+      <div class="c5">${P("AI 团队网络","24 小时",network())}${P("今日 AI 研判","每个市场 7 天上涨概率",AI().research?viewRows(AI().research.markets):'<div class="empty">还没有报告</div>')}</div></div>
+    <div class="g"><div class="c7">${P("议事厅","COUNCIL · 每笔模拟盘提案：多方 · 反方 · 账户风险 → 主席综合（只写意见）",council())}</div>
+      <div class="c5">${P("AI 把关 · 7 天","放行 / 半仓 / 否决 / 风控拒绝",donut((AI().verdicts||{}).counts||{}))}${P("AI 用量","24 小时 · 按角色",usageBars())}</div></div>
+    <div class="g"><div class="c4">${P("研究战绩与想法","7 天后按锚定标的打分",record())}</div>
+      <div class="c4">${P("早会纪要","MORNING MEETING",`<div class="scroll">${minutes()}</div>`)}</div>
+      <div class="c4">${P("系统日志","AGENT LOG",terminal())}</div></div>
+    <div class="g"><div class="c7">${P("决策流水线","THE TRACE",traceRows())}</div><div class="c5">${P("八道关卡","GATES",gateMatrix())}</div></div>
+    <div class="g"><div class="c6">${P("引用的证据","EVIDENCE · 能查来源",evidenceList())}</div><div class="c6">${P("还没有真实数据的面板","诚实标注",gaps())}</div></div>`;
+}
+
+/* ---------- market pages ---------- */
+function jobPipe(m){
+  const ORD=Object.keys(JOB);const jobs=(m.jobs||[]).slice().sort((a,b)=>(ORD.indexOf(a.job)+99*(ORD.indexOf(a.job)<0))-(ORD.indexOf(b.job)+99*(ORD.indexOf(b.job)<0)));
+  const D={ok:"ok",running:"run",failed:"bad",missed:"bad"};
+  return jobs.length?jobs.map(j=>`<div style="display:grid;grid-template-columns:14px 1fr auto;gap:6px;align-items:start;padding:5px 0;border-bottom:1px dashed var(--line)"><span class="dot ${D[j.status]||""}" style="margin-top:4px"></span>
+    <div><b>${esc(JOB[j.job]||j.job)}</b><div class="sub">${esc(j.detail)}</div></div><span class="pill ${esc(j.status)}">${esc(ST[j.status]||j.status)}</span></div>`).join(""):`<div class="empty">今天还没有任务记录</div>`;
+}
+function marketHero(m){
+  const pts=m.curve||[];
+  const view=(((AI().research)||{}).markets||[]).find(v=>v.market===m.id);
+  const pre=m.preflight?`<span class="pill ${m.preflight.ok?"ok":"bad"}">${m.preflight.ok?"预检通过":"预检未过"}</span>`:`<span class="pill">今日未预检</span>`;
+  return `<div class="g"><div class="c8"><section class="p sweep"><h3>${esc(m.name)} <em>权益曲线 · 阴影为回撤</em><span class="r">${pre}</span></h3><div class="body">
+      <div style="display:flex;gap:22px;align-items:flex-end;flex-wrap:wrap"><div><div class="lbl">权益 ${esc(m.currency)}</div><div class="huge ${cls(m.day_change)}">${money(m.equity)}</div></div>
+        <div class="tiles" style="flex:1;grid-template-columns:repeat(4,1fr);margin:0"><div class="tile"><span>今日</span><b class="${cls(m.day_change)}">${pct(m.day_change)}</b></div><div class="tile"><span>60 天</span><b class="${cls(ret(pts))}">${pct(ret(pts))}</b></div>
+        <div class="tile"><span>最大回撤</span><b class="down">${pct(drawdown(pts))}</b></div><div class="tile"><span>当地 ${esc(m.tz)}</span><b><span class="dot ${m.open?"open":""}"></span>${esc(m.local_time)}</b></div></div></div>
+      <canvas data-curve="${esc(m.id)}" data-dd="1" style="height:200px;margin-top:10px"></canvas></div></section></div>
+    <div class="c4">${P("AI 对这个市场的看法","研究主管 · 7 天",view?`${viewRows([view])}<div class="sub" style="margin-top:6px">依据 ${evChips(view.evidence)||"—"}</div><div class="sub">把握 ${"●".repeat(view.confidence||1)}${"○".repeat(5-(view.confidence||1))}</div>`:`<div class="empty">今天的报告里没有这个市场</div>`)}
+      ${P("今日工作流",`练习簿本季度剩余试验 ${esc(m.budget_left)}/40`,jobPipe(m))}</div></div>`;
+}
+function fillsTable(m){
+  return m.fills.length?`<table><tr><th>时间</th><th>代码</th><th>方向</th><th>数量</th><th>价格</th><th>账户</th><th>来源</th></tr>${m.fills.map(f=>`<tr><td>${hm(f.ts)}</td><td>${esc(f.symbol)}</td><td class="${f.side==="buy"?"up":"down"}">${esc(SIDE[f.side]||f.side)}</td><td>${esc(f.qty)}</td><td>${esc(f.price)}</td><td class="sub">${esc(MODE[f.mode]||f.mode)}</td><td class="sub">${esc(f.tag)}</td></tr>`).join("")}</table>`:`<div class="empty">还没有成交</div>`;
 }
 function marketBlock(m){
-  const pre=m.preflight?`<span class="pill ${m.preflight.ok?"ok":"failed"}">${m.preflight.ok?"预检通过":"预检未过"}</span>`:`<span class="pill">今日未预检</span>`;
-  const ORD=Object.keys(JOB);m.jobs.sort((a,b)=>(ORD.indexOf(a.job)+99*(ORD.indexOf(a.job)<0))-(ORD.indexOf(b.job)+99*(ORD.indexOf(b.job)<0)));
-  const jobs=m.jobs.length?`<table><tr><th>任务</th><th>状态</th><th>说明</th></tr>${m.jobs.map(j=>`<tr><td>${esc(JOB[j.job]||j.job)}</td><td><span class="pill ${esc(j.status)}">${esc(ST[j.status]||j.status)}</span></td><td class="sub">${esc(j.detail)}</td></tr>`).join("")}</table>`:`<div class="empty">今天还没有任务记录</div>`;
-  const fills=m.fills.length?`<table><tr><th>时间</th><th>代码</th><th>方向</th><th>数量</th><th>价格</th><th>来源</th></tr>${m.fills.map(f=>`<tr><td>${esc(String(f.ts).slice(5,16).replace("T"," "))}</td><td>${esc(f.symbol)}</td><td class="${f.side==="buy"?"up":"down"}">${esc(SIDE[f.side]||f.side)}</td><td>${esc(f.qty)}</td><td>${esc(f.price)}</td><td class="sub">${esc(f.tag)}</td></tr>`).join("")}</table>`:`<div class="empty">还没有成交</div>`;
-  const lb=m.leaderboard.length?`<table><tr><th>招式</th><th>级别</th><th>过关</th></tr>${m.leaderboard.map(r=>`<tr><td>${esc(r.name)}</td><td><span class="pill ${esc(r.tier)}">${esc(TIER[r.tier]||r.tier)}</span></td><td>${esc(r.gates_passed)}/8</td></tr>`).join("")}</table>`:`<div class="empty">练习簿还是空的</div>`;
-  return `<div class="row">
-    <div class="card"><h3>${esc(m.name)} · 权益</h3><div class="big">${money(m.equity,m.currency)}</div>
-      <div><span class="${cls(m.day_change)}">今日 ${pct(m.day_change)}</span> <span class="sub">· <span class="dot ${m.open?"open":""}"></span>${m.open?"交易中":m.trading_day?"休市时段":"非交易日"} · 当地 ${esc(m.local_time)} (${esc(m.tz)})</span></div>
-      <canvas class="tall" data-curve="${esc(m.id)}"></canvas></div>
-  </div>
-  <div class="row">
-    <div class="card"><h3>今日工作流 ${pre}</h3>${jobs}</div>
-    <div class="card"><h3>最近成交</h3>${fills}</div>
-    <div class="card"><h3>练习簿 · 本季度剩余试验 <b>${esc(m.budget_left)}</b>/40</h3>${lb}</div>
-  </div>${futBlock(m)}`;
+  return `${marketHero(m)}<div class="g"><div class="c5">${P("最近成交","FILLS",fillsTable(m))}</div><div class="c7">${P("八道关卡","本市场招式",gateMatrix(m.id))}</div></div>
+    ${(AI().verdicts||{}).recent?.some(r=>r.market===m.id)?P("决策流水线","本市场",traceRows(m.id)):""}${futBlock(m)}`;
 }
-const MODE={paper:"模拟盘",shadow:"影子"};
 function futBlock(m){
   const f=m.futures; if(!f)return "";
-  const pos=f.positions.length?`<table><tr><th>合约</th><th>方向</th><th>招式</th><th>净仓</th><th>保护量</th><th>开仓价</th><th>止损</th></tr>${f.positions.map(p=>`<tr><td>${esc(p.symbol)}</td><td class="${p.side==1?"up":"down"}">${p.side==1?"多":"空"}</td><td>${esc(p.setup)}</td><td>${esc(f.net_positions[p.symbol]??"待核")}</td><td>${esc(p.protected_qty??"待核")}</td><td>${esc(p.entry)}</td><td>${esc(p.stop)}</td></tr>`).join("")}</table>`:`<div class="empty">模拟盘暂无持仓（招式过关并影子观察 7 天后才会下单）</div>`;
+  const pos=f.positions.length?`<table><tr><th>合约</th><th>方向</th><th>招式</th><th>团队</th><th>净仓</th><th>保护量</th><th>开仓价</th><th>止损</th></tr>${f.positions.map(p=>`<tr><td><b>${esc(p.symbol)}</b></td><td class="${p.side==1?"up":"down"}">${p.side==1?"多":"空"}</td><td>${esc(p.setup)}</td><td class="sub">${esc(p.team||"")}</td><td>${esc(f.net_positions[p.symbol]??"待核")}</td><td>${esc(p.protected_qty??"待核")}</td><td>${esc(p.entry)}</td><td class="down">${esc(p.stop)}</td></tr>`).join("")}</table>`:`<div class="empty">模拟盘暂无持仓（招式过关并影子观察 7 天后才会下单）</div>`;
   const orders=(f.orders||[]).map(o=>`<tr><td>${esc(o.client_id||"待核")}</td><td>${esc(o.tag)}</td><td>${esc(o.symbol)}</td><td>${esc(o.kind==="close"?"平仓":"开仓")}</td><td>${esc(o.filled_qty??0)}</td><td>${esc(o.target_qty==null?"待定":o.target_qty-(o.filled_qty||0))}</td></tr>`).join("");
   const health=m.health||{};
   const reasons=[];
@@ -140,23 +511,21 @@ function futBlock(m){
   if(health.preflight!=="ok") reasons.push("当日预检未通过");
   if(health.feed?.ok===false) reasons.push("行情不可用");
   if(health.protection_gaps?.length) reasons.push("净仓与保护量不符");
-  const recovery=reasons.length?`<div class="sub"><b>开仓受限</b>　${esc(reasons.join("；"))}</div><div class="sub">恢复条件：当日预检通过、行情及估值有效、账实核平、保护已确认。人工暂停或熔断须由授权人解除。</div>`:"";
-  const mains=Object.entries(f.mains||{}).map(([k,v])=>`${esc(k)} → ${esc(v)}`).join("　")||"—";
-  const cyc=f.cycle&&f.cycle.at?`<span class="pill ${f.cycle.status==="ok"?"ok":"failed"}">${f.cycle.status==="ok"?"正常":"出错"}</span> <span class="sub">${esc(String(f.cycle.at).slice(5,16).replace("T"," "))} UTC</span>`:`<span class="pill">还没跑过</span>`;
-  const dec=f.decisions.length?`<table><tr><th>时间</th><th>团队</th><th>招式</th><th>合约</th><th>动作</th><th>账户</th><th>原因</th></tr>${f.decisions.map(x=>`<tr><td>${esc(String(x.ts).slice(5,16).replace("T"," "))}</td><td>${esc(x.team)}</td><td>${esc(x.setup)}</td><td>${esc(x.symbol)} <span class="${x.side==1?"up":"down"}">${x.side==1?"多":"空"}</span></td><td>${esc(x.action)}</td><td class="sub">${esc(MODE[x.mode]||x.mode)}</td><td class="sub">${esc(x.reason)}</td></tr>`).join("")}</table>`:`<div class="empty">还没有决策记录</div>`;
-  const sb=f.shadow_board.length?`<table><tr><th>招式</th><th>成交</th><th>持仓</th><th>影子收益</th></tr>${f.shadow_board.map(x=>`<tr><td>${esc(x.tag)}</td><td>${esc(x.fills)}</td><td>${esc(x.open)}</td><td class="${cls(x.pnl)}">${pct(x.pnl)}</td></tr>`).join("")}</table>`:`<div class="empty">影子账户还没有成交</div>`;
-  const th=(f.theses||[]).length?`<table><tr><th>合约</th><th>论点</th><th>反证条件</th><th>漂移</th></tr>${f.theses.map(x=>`<tr><td>${esc(x.symbol)} <span class="${x.side==1?"up":"down"}">${x.side==1?"多":"空"}</span></td><td class="sub">${esc(x.claim)}</td><td class="sub">${esc(x.invalidation||"未写")}${x.invalid_price?` @ ${esc(x.invalid_price)}`:""}</td><td class="sub">${esc((x.drift||[]).join("；")||"无")}</td></tr>`).join("")}</table>`:`<div class="empty">还没有 AI 放行的持仓论点</div>`;
+  const recovery=reasons.length?`<div class="sub" style="border-left:2px solid var(--down);padding-left:8px;margin:6px 0"><b class="down">开仓受限</b>　${esc(reasons.join("；"))}<br>恢复条件：当日预检通过、行情及估值有效、账实核平、保护已确认。人工暂停或熔断须由授权人解除。</div>`:"";
+  const mains=Object.entries(f.mains||{}).map(([k,v])=>`<span class="pill cy">${esc(k)} → ${esc(v)}</span>`).join(" ")||"—";
+  const cyc=f.cycle&&f.cycle.at?`<span class="pill ${f.cycle.status==="ok"?"ok":"bad"}">${f.cycle.status==="ok"?"正常":"出错"}</span> <span class="sub">${hm(f.cycle.at)} UTC</span>`:`<span class="pill">还没跑过</span>`;
+  const sb=f.shadow_board.length?`<div class="bars">${f.shadow_board.map(x=>{const w=Math.min(100,Math.abs(x.pnl)*2000);return `<div class="br" style="grid-template-columns:150px 1fr 70px"><span>${esc(x.tag)} <span class="mute">${esc(x.fills)} 笔</span></span><div class="tr2"><i style="width:${w}%;background:${x.pnl>=0?"var(--up)":"var(--down)"}"></i></div><span class="num ${cls(x.pnl)}">${pct(x.pnl)}</span></div>`}).join("")}</div>`:`<div class="empty">影子账户还没有成交</div>`;
+  const th=(f.theses||[]).length?(f.theses||[]).map(x=>`<div class="seat ${x.side==1?"bull":"bear"}" style="margin-bottom:6px"><h4>${esc(x.symbol)} ${x.side==1?"多":"空"} · ${esc(x.setup)}</h4>
+    <div class="sub" style="color:var(--ink)">论点：${esc(x.claim)}</div><div class="sub">反证：${esc(x.invalidation||"未写")}${x.invalid_price?` @ <b class="warn">${esc(x.invalid_price)}</b>`:""} · 见效期限 ${hm(x.proof_by)}</div>
+    <div class="sub">漂移：${esc((x.drift||[]).join("；")||"无")}</div></div>`).join(""):`<div class="empty">还没有 AI 放行的持仓论点</div>`;
   const ts=f.thesis_score||{};
-  return `<div class="row">
-    <div class="card"><h3>持仓与保证金</h3>
-      <div class="sub">实时权益 <b>${money(f.equity_now,m.currency)}</b>　保证金 <b>${money(f.margin,m.currency)}</b>　挂单 ${esc(f.pending)}　影子持仓 ${esc(f.shadow_positions)}</div>
-      <div class="sub">主力合约：${mains}　金银比：<b>${f.gold_silver??"—"}</b></div>
-      <div class="sub" style="margin-bottom:8px">最近一次整点检查：${cyc}</div>${recovery}${pos}${orders?`<h3>在途模拟委托</h3><table><tr><th>客户端号</th><th>账户</th><th>合约</th><th>动作</th><th>已成</th><th>余量</th></tr>${orders}</table>`:""}</div>
-    <div class="card"><h3>影子成绩（每个招式自己的账户）</h3>${sb}</div>
-  </div>
-  <div class="row"><div class="card"><h3>论点账本（只记录，不改出场）</h3>
-    <div class="sub" style="margin-bottom:8px">已结束 ${esc(ts.closed??0)} 笔：AI 反证位先到再止损 ${esc(ts.saw_it??0)}，反证位到了却赚钱 ${esc(ts.false_alarm??0)}，没预见的止损 ${esc(ts.missed??0)}</div>${th}</div></div>
-  <div class="row"><div class="card"><h3>决策日志</h3>${dec}</div></div>`;
+  return `<div class="g"><div class="c8">${P(`${esc(m.name)} · 持仓与保证金`,"POSITIONS",`
+      <div class="tiles" style="grid-template-columns:repeat(4,1fr);margin:0 0 8px"><div class="tile"><span>实时权益</span><b>${money(f.equity_now)}</b></div><div class="tile"><span>保证金</span><b>${money(f.margin)}</b></div><div class="tile"><span>挂单 / 影子持仓</span><b>${esc(f.pending)} / ${esc(f.shadow_positions)}</b></div><div class="tile"><span>金银比</span><b class="cy">${f.gold_silver??"—"}</b></div></div>
+      <div class="sub">主力合约 ${mains}</div><div class="sub" style="margin:4px 0 8px">最近一次整点检查 ${cyc}</div>${recovery}${pos}
+      ${orders?`<div class="lbl" style="margin-top:8px">在途模拟委托</div><table><tr><th>客户端号</th><th>账户</th><th>合约</th><th>动作</th><th>已成</th><th>余量</th></tr>${orders}</table>`:""}`)}</div>
+    <div class="c4">${P("影子成绩","每个招式自己的账户",sb)}</div></div>
+    <div class="g"><div class="c6">${P("论点账本","只记录，不改出场",`<div class="tiles" style="margin:0 0 8px"><div class="tile"><span>反证位先到再止损</span><b class="up">${esc(ts.saw_it??0)}</b></div><div class="tile"><span>反证位到了却赚钱</span><b class="warn">${esc(ts.false_alarm??0)}</b></div><div class="tile"><span>没预见的止损</span><b class="down">${esc(ts.missed??0)}</b></div></div>${th}`,`<span class="dim">已结束 ${esc(ts.closed??0)} 笔</span>`)}</div>
+      <div class="c6">${P("决策日志","DECISION LOG",f.decisions.length?`<table><tr><th>时间</th><th>团队</th><th>招式</th><th>合约</th><th>动作</th><th>账户</th><th>原因</th></tr>${f.decisions.map(x=>`<tr><td>${hm(x.ts)}</td><td>${esc(x.team)}</td><td>${esc(x.setup)}</td><td>${esc(x.symbol)} <span class="${x.side==1?"up":"down"}">${x.side==1?"多":"空"}</span></td><td>${esc(x.action)}</td><td class="sub">${esc(MODE[x.mode]||x.mode)}</td><td class="sub" title="${esc(x.reason)}">${esc(String(x.reason||"").slice(0,40))}</td></tr>`).join("")}</table>`:`<div class="empty">还没有决策记录</div>`)}</div></div>`;
 }
 const ASSETS=[["ContractFutures","期货"],["Stock","股票"],["Etf","ETF"],["StockOption","股票期权"],["FuturesOption","期货期权"],["FxSpot","外汇"],["CfdOnStock","股票差价合约"],["Bond","债券"]];
 const REL={trusted:"可信",conditional:"有条件",impaired:"受损"};
@@ -292,31 +661,47 @@ async function querySim(){
 
 function render(){
   if(!snap)return;
-  nav();
+  nav();header();ticker();
   const d=snap.desks.find(x=>x.name===tab);
-  $("#main").innerHTML=tab===SIM_TAB?renderSim():d?d.markets.map(marketBlock).join(""):overview();
-  document.querySelectorAll(".desk").forEach(c=>c.onclick=()=>go(c.dataset.desk));
+  $("#main").innerHTML=tab===SIM_TAB?renderSim():tab===AI_TAB?aiTab():d?d.markets.map(marketBlock).join(""):overview();
+  document.querySelectorAll(".mc[data-desk]").forEach(c=>c.onclick=()=>go(c.dataset.desk));
+  const ga=$("#go_ai");if(ga)ga.onclick=e=>{e.preventDefault();go(AI_TAB)};
   wireSim();
   draw();
 }
+function line(cv,pts,opt={}){
+  const css=getComputedStyle(document.body);
+  const r=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
+  cv.width=w*r;cv.height=h*r;const g=cv.getContext("2d");g.scale(r,r);g.clearRect(0,0,w,h);
+  if(pts.length<2){g.fillStyle=css.getPropertyValue("--dim");g.font="12px sans-serif";g.fillText("暂无权益记录",4,h/2+4);return}
+  const v=pts.map(p=>p[1]),lo=Math.min(...v),hi=Math.max(...v),span=hi-lo||1;
+  const X=i=>4+i*(w-8)/(v.length-1),Y=y=>h-6-(y-lo)/span*(h-12);
+  const neon=!document.body.classList.contains("biz");
+  if(opt.dd){ /* drawdown shading: area between running peak and value */
+    let pk=-Infinity;const peaks=v.map(y=>pk=Math.max(pk,y));
+    g.beginPath();peaks.forEach((y,i)=>i?g.lineTo(X(i),Y(y)):g.moveTo(X(i),Y(y)));
+    for(let i=v.length-1;i>=0;i--)g.lineTo(X(i),Y(v[i]));g.closePath();
+    g.fillStyle=css.getPropertyValue("--down").trim()+"30";g.fill();
+    g.strokeStyle=css.getPropertyValue("--line2").trim();g.lineWidth=1;g.setLineDash([3,4]);
+    for(let k=1;k<4;k++){const y=6+k*(h-12)/4;g.beginPath();g.moveTo(0,y);g.lineTo(w,y);g.stroke()}g.setLineDash([]);
+    g.fillStyle=css.getPropertyValue("--mute");g.font="10px ui-monospace,monospace";
+    g.fillText(Number(hi).toLocaleString("zh-CN",{maximumFractionDigits:0}),6,12);g.fillText(Number(lo).toLocaleString("zh-CN",{maximumFractionDigits:0}),6,h-8);
+    g.fillText(pts[0][0],w-150,h-8);g.fillText(pts[pts.length-1][0],w-70,h-8);
+  }
+  const col=(v[v.length-1]>=v[0]?css.getPropertyValue("--up"):css.getPropertyValue("--down")).trim();
+  const grad=g.createLinearGradient(0,0,0,h);grad.addColorStop(0,col+"55");grad.addColorStop(1,col+"00");
+  g.beginPath();v.forEach((y,i)=>i?g.lineTo(X(i),Y(y)):g.moveTo(X(i),Y(y)));
+  g.lineTo(X(v.length-1),h);g.lineTo(X(0),h);g.closePath();g.fillStyle=grad;g.fill();
+  g.beginPath();v.forEach((y,i)=>i?g.lineTo(X(i),Y(y)):g.moveTo(X(i),Y(y)));
+  g.strokeStyle=col;g.lineWidth=1.6;if(neon){g.shadowColor=col;g.shadowBlur=8}g.stroke();g.shadowBlur=0;
+  g.beginPath();g.arc(X(v.length-1),Y(v[v.length-1]),2.6,0,7);g.fillStyle=col;g.fill();
+}
 function draw(){
   if(!snap)return;
-  const css=getComputedStyle(document.body);
-  const byId={};snap.desks.forEach(d=>d.markets.forEach(m=>byId[m.id]=m));
-  document.querySelectorAll("canvas[data-curve]").forEach(cv=>{
-    const m=byId[cv.dataset.curve];const pts=(m&&m.curve)||[];
-    const r=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
-    cv.width=w*r;cv.height=h*r;const g=cv.getContext("2d");g.scale(r,r);g.clearRect(0,0,w,h);
-    if(pts.length<2){g.fillStyle=css.getPropertyValue("--dim");g.font="12px sans-serif";g.fillText("暂无权益记录",4,h/2);return}
-    const v=pts.map(p=>p[1]),lo=Math.min(...v),hi=Math.max(...v),span=hi-lo||1;
-    const X=i=>4+i*(w-8)/(v.length-1),Y=y=>h-6-(y-lo)/span*(h-12);
-    const col=(v[v.length-1]>=v[0]?css.getPropertyValue("--up"):css.getPropertyValue("--down")).trim();
-    const grad=g.createLinearGradient(0,0,0,h);grad.addColorStop(0,col+"55");grad.addColorStop(1,col+"00");
-    g.beginPath();v.forEach((y,i)=>i?g.lineTo(X(i),Y(y)):g.moveTo(X(i),Y(y)));
-    g.lineTo(X(v.length-1),h);g.lineTo(X(0),h);g.closePath();g.fillStyle=grad;g.fill();
-    g.beginPath();v.forEach((y,i)=>i?g.lineTo(X(i),Y(y)):g.moveTo(X(i),Y(y)));
-    g.strokeStyle=col;g.lineWidth=1.6;if(!document.body.classList.contains("biz")){g.shadowColor=col;g.shadowBlur=8}g.stroke();
-  });
+  const byId={};allMarkets().forEach(m=>byId[m.id]=m);
+  document.querySelectorAll("canvas[data-curve]").forEach(cv=>line(cv,(byId[cv.dataset.curve]||{}).curve||[],{dd:!!cv.dataset.dd}));
+  const cc=currencyCurves();
+  document.querySelectorAll("canvas[data-ccy]").forEach(cv=>line(cv,cc[cv.dataset.ccy]||[]));
 }
 let busy=false,lastSim="";
 async function load(){
