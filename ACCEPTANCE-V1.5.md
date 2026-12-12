@@ -103,3 +103,13 @@ saxo.py 仅增加 /ref/v1/instruments 与 /ref/v1/instruments/details/{Uic}/{Ass
 边界：这是本机交易台的只读券商面板，不等于官方回单或日终对账；当前没有有效 SIM 授权，实时数据需重新授权后才可复核。面板不能下单，也不改变交易权限。
 
 合并核验：本面板提交已变基到集成分支 19875f3（含 PR #8–#14 的交叉核对、告警送达、研究台等改动），冲突仅 ACCEPTANCE-V1.5.md，已保留双方章节。合并后全量 **349 passed**，0 失败、0 跳过，730.95 秒（macOS / Python 3.13.12）；面板相关定向 124 项通过。推送提交 b00343d4d5e393ba3add427404c8b5037302f885。
+
+前端细节补齐（2026-12-12 22:05 CST）：持仓表与合约检索表的“类型”列此前直接打印 Saxo 的 AssetType 枚举（ContractFutures 等），现复用已有 ASSETS 映射显示中文，原始枚举保留在 title 属性中以便追溯，未改变任何字段投影或脱敏规则。改动仅 fanren/desk/page.html，提交 0c54bfd471f657078f326e2d0f71562720868a5e，已推送 codex/fanren-v1.5，本地与远端 SHA 一致。
+
+渲染核对：本机 8098 以演示数据启动（页头“演示数据”徽标可见），注入 1 个 EUR 试用账户、MGCG7 多 2 手与 HSIG7 空 1 手、1 条 Working 买单，761×821 视口下确认持仓/未结订单/余额/检索各表列对齐、类型显示为“期货”、负数量为绿色（按境内习惯下跌色）。首次改动曾误删单元格包裹标签导致表头串列，已在提交前修正并重新截屏确认。
+
+接口校验复核：keywords 超过 64 字符、asset 超过 32 字符均返回 400；检索与规格在无效令牌下返回 available=false、reason=POST HTTP 401，页面按 401 给出重新授权提示，不重试、不影响其他面板。
+
+全量回归：提交 0c54bfd 上 python -m pytest -q tests 得 **349 passed**，0 失败、0 跳过，704.74 秒（macOS / Python 3.13.12）。
+
+边界：实时数据仍缺有效 SIM 令牌（旧令牌 02:03 UTC 过期，refresh 被拒且运营商把 gateway.saxobank.com 解析到 block.centrin.net.id），需重新 PKCE 授权并起 1080 SOCKS5 隧道后才能复核真实账户；本机演示数据不是券商返回。
