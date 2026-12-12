@@ -12,7 +12,7 @@ from __future__ import annotations
 import tomllib
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Literal, Optional
@@ -183,6 +183,19 @@ class MarketPlugin(ABC):
                 if t < s.end and self._night_ok(local.date() - timedelta(days=1)):
                     return True
         return False
+
+    def expected_bar_end(self, now: datetime, inst: Optional[Instrument] = None,
+                         lookback_h: int = 240) -> Optional[datetime]:
+        """End (UTC) of the latest one-hour bar at or before `now` whose hour overlapped a continuous
+        session, i.e. the last bar a live feed must already have. Weekends, holidays, the midday break
+        and closed hours before a session opens are skipped, so a bar is never expected when the market
+        was shut. None if the market was shut for the whole lookback (no staleness can be judged)."""
+        end = now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        for _ in range(lookback_h):
+            if self.is_open(end - timedelta(minutes=1), inst):
+                return end
+            end -= timedelta(hours=1)
+        return None
 
     def _night_ok(self, evening: date) -> bool:
         # a night session runs on the evening of a trading day that is followed by a trading day

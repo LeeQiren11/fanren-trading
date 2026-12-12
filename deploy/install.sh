@@ -35,6 +35,7 @@ say "Python 虚拟环境"
 "$VENV/bin/pip" install -q -e "$APP[dev]"
 
 say "数据库（已存在则只补表，不删数据）"
+"$APP/deploy/app_perms.sh"
 sudo -u "$SVC_USER" env PYTHONPATH="$APP" "$VENV/bin/python" -c \
   "from fanren.store import Store; Store('$DATA/fanren.db'); print('ok')"
 

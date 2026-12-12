@@ -211,10 +211,19 @@ class FuturesDesk:
         rep.add(f"{setup} {symbol} {'多' if side == 1 else '空'} {action}" + (f"（{reason}）" if reason else ""))
 
     # ---- 1. data ------------------------------------------------------------------------------
+    @staticmethod
+    def _stale(last_bar_end: datetime, now: datetime, plugin, inst=None) -> bool:
+        """A feed is stale when its newest closed hourly bar is older than the last bar the market
+        should have produced by now, judged on the trading calendar (weekends, holidays, breaks)."""
+        expected = plugin.expected_bar_end(now, inst)
+        if expected is None:
+            return False
+        return last_bar_end < expected
+
     def refresh(self, now: datetime, rep: CycleReport) -> None:
         for p in self.products:
             bars = [b for b in self.feed.signal_1h(p) if b.ts <= now]
-            if not bars or now - bars[-1].ts >= timedelta(hours=1):
+            if not bars or self._stale(bars[-1].ts, now, self.plugin):
                 raise StaleFeed(f"{p}: missing or stale closed signal bar")
             sym = self.series(p)
             bars = [F.IBar(sym, b.ts, b.open, b.high, b.low, b.close, b.volume, b.oi, b.trading_day) for b in bars]
@@ -229,7 +238,7 @@ class FuturesDesk:
                       if o["kind"] == "close")
         for sym in sorted(s for s in wanted if s):
             bars = [b for b in self.feed.contract_1h(sym) if b.ts <= now]
-            if not bars or now - bars[-1].ts >= timedelta(hours=1):
+            if not bars or self._stale(bars[-1].ts, now, self.plugin, self.inst(sym)):
                 raise StaleFeed(f"{sym}: missing or stale closed contract bar")
             bars = [F.IBar(sym, b.ts, b.open, b.high, b.low, b.close, b.volume, b.oi, b.trading_day) for b in bars]
             self.store.upsert_ibars(self.mid, bars, "1h", "feed")
