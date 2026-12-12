@@ -11,12 +11,14 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import http.client
 import http.server
 import json
 import os
 import secrets
 import socket
 import ssl
+import struct
 import sys
 import threading
 import urllib.error
@@ -35,7 +37,22 @@ UNRESERVED = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123
 
 
 class SaxoError(RuntimeError):
-    pass
+    """Reason-safe error: HTTP status or exception type only, never tokens or headers."""
+
+
+MAX_RESPONSE = 1_048_576
+
+
+def proxy_setting(env: dict | None = None) -> tuple[str, int] | None:
+    raw = (env if env is not None else os.environ).get('FANREN_SAXO_PROXY', '')
+    if not raw:
+        return None
+    parsed = urllib.parse.urlparse(raw)
+    if parsed.scheme != 'socks5h' or not parsed.hostname or parsed.port is None:
+        raise SaxoError('invalid SOCKS5 proxy; expected socks5h://host:port')
+    if parsed.username or parsed.password or parsed.path not in ('', '/') or parsed.query or parsed.fragment:
+        raise SaxoError('proxy credentials and paths are not supported')
+    return parsed.hostname, parsed.port
 
 
 @dataclass(frozen=True)
@@ -82,18 +99,111 @@ def authorize_url(cfg: AppConfig, redirect_uri: str, state: str, verifier: str) 
     return cfg.authorize_url + '?' + query
 
 
-def _post(url: str, fields: dict, opener) -> dict:
-    data = urllib.parse.urlencode(fields).encode()
-    req = urllib.request.Request(url, data=data, method='POST',
-                                 headers={'Content-Type': 'application/x-www-form-urlencoded'})
+def _recv_exact(sock, size: int) -> bytes:
+    chunks = bytearray()
+    while len(chunks) < size:
+        part = sock.recv(size - len(chunks))
+        if not part:
+            raise SaxoError('SOCKS5 ConnectionError')
+        chunks.extend(part)
+    return bytes(chunks)
+
+
+def _socks5_socket(proxy: tuple[str, int], host: str, port: int, timeout: int = 20):
+    """Open a SOCKS5 stream to host:port; the proxy performs DNS resolution."""
+    sock = socket.create_connection(proxy, timeout=timeout)
     try:
-        with opener.open(req, timeout=20) as r:
-            raw = r.read(65_537)
-    except (OSError, urllib.error.HTTPError):
-        # Never expose response bodies (may contain credentials).
-        raise SaxoError('token endpoint unavailable') from None
-    if len(raw) > 65_536:
-        raise SaxoError('token response too large')
+        sock.sendall(b'\x05\x01\x00')
+        if _recv_exact(sock, 2) != b'\x05\x00':
+            raise SaxoError('SOCKS5 negotiation rejected')
+        domain = host.encode('idna')
+        if not 1 <= len(domain) <= 255:
+            raise SaxoError('invalid proxy destination')
+        sock.sendall(b'\x05\x01\x00\x03' + bytes([len(domain)]) + domain + struct.pack('!H', port))
+        reply = _recv_exact(sock, 4)
+        if reply[0] != 5 or reply[1] != 0:
+            raise SaxoError(f'SOCKS5 HTTP {reply[1]}')
+        kind = reply[3]
+        if kind == 1:
+            _recv_exact(sock, 4)
+        elif kind == 3:
+            _recv_exact(sock, _recv_exact(sock, 1)[0])
+        elif kind == 4:
+            _recv_exact(sock, 16)
+        else:
+            raise SaxoError('SOCKS5 invalid address type')
+        _recv_exact(sock, 2)
+        return sock
+    except (OSError, ValueError):
+        sock.close()
+        raise SaxoError('SOCKS5 ConnectionError') from None
+    except Exception:
+        sock.close()
+        raise
+
+
+def _request(url: str, method: str, headers: dict, body: bytes | None = None,
+             opener=None, env: dict | None = None, timeout: int = 20) -> bytes:
+    """HTTPS GET/POST via explicit opener, SOCKS5 proxy, or direct network.
+
+    Certificate verification and SNI remain active in every path. Only safe
+    status/exception text is returned in SaxoError.
+    """
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != 'https' or not parsed.hostname:
+        raise SaxoError('HTTPS endpoint required')
+    path = parsed.path or '/'
+    if parsed.query:
+        path += '?' + parsed.query
+    proxy = proxy_setting(env)
+    if opener is not None:
+        req = urllib.request.Request(url, data=body, method=method, headers=headers)
+        try:
+            with opener.open(req, timeout=timeout) as response:
+                raw = response.read(MAX_RESPONSE + 1)
+                status = response.status
+        except urllib.error.HTTPError as exc:
+            raise SaxoError(f'{method} HTTP {exc.code}') from None
+        except (OSError, ValueError) as exc:
+            raise SaxoError(f'{method} {type(exc).__name__}') from None
+    elif proxy:
+        sock = _socks5_socket(proxy, parsed.hostname, parsed.port or 443, timeout)
+        with sock:
+            with ssl.create_default_context().wrap_socket(sock, server_hostname=parsed.hostname) as tls:
+                lines = [f'{method} {path} HTTP/1.1', f'Host: {parsed.hostname}',
+                         'Accept: application/json', 'Connection: close']
+                lines += [f'{k}: {v}' for k, v in headers.items()]
+                if body is not None:
+                    lines.append(f'Content-Length: {len(body)}')
+                tls.sendall(('\r\n'.join(lines) + '\r\n\r\n').encode() + (body or b''))
+                response = http.client.HTTPResponse(tls, method=method)
+                try:
+                    response.begin()
+                    status = response.status
+                    raw = response.read(MAX_RESPONSE + 1) if status < 400 else b''
+                except (OSError, http.client.HTTPException) as exc:
+                    raise SaxoError(f'{method} {type(exc).__name__}') from None
+    else:
+        req = urllib.request.Request(url, data=body, method=method, headers=headers)
+        try:
+            with urllib.request.build_opener().open(req, timeout=timeout) as response:
+                raw = response.read(MAX_RESPONSE + 1)
+                status = response.status
+        except urllib.error.HTTPError as exc:
+            raise SaxoError(f'{method} HTTP {exc.code}') from None
+        except (OSError, ValueError) as exc:
+            raise SaxoError(f'{method} {type(exc).__name__}') from None
+    if status >= 400:
+        raise SaxoError(f'{method} HTTP {status}')
+    if len(raw) > MAX_RESPONSE:
+        raise SaxoError('response too large')
+    return raw
+
+
+def _post(url: str, fields: dict, opener=None, env: dict | None = None) -> dict:
+    data = urllib.parse.urlencode(fields).encode()
+    raw = _request(url, 'POST', {'Content-Type': 'application/x-www-form-urlencoded'},
+                   body=data, opener=opener, env=env)
     try:
         payload = json.loads(raw)
     except ValueError:
@@ -106,15 +216,17 @@ def _post(url: str, fields: dict, opener) -> dict:
     return payload
 
 
-def exchange_code(cfg: AppConfig, code: str, verifier: str, redirect_uri: str, opener) -> dict:
+def exchange_code(cfg: AppConfig, code: str, verifier: str, redirect_uri: str,
+                  opener=None, env: dict | None = None) -> dict:
     return _post(cfg.token_url, {'grant_type': 'authorization_code', 'client_id': cfg.app_key,
                                  'code': code, 'redirect_uri': redirect_uri,
-                                 'code_verifier': verifier}, opener)
+                                 'code_verifier': verifier}, opener, env)
 
 
-def refresh(cfg: AppConfig, refresh_token: str, verifier: str, opener) -> dict:
+def refresh(cfg: AppConfig, refresh_token: str, verifier: str,
+            opener=None, env: dict | None = None) -> dict:
     return _post(cfg.token_url, {'grant_type': 'refresh_token', 'client_id': cfg.app_key,
-                                 'refresh_token': refresh_token, 'code_verifier': verifier}, opener)
+                                 'refresh_token': refresh_token, 'code_verifier': verifier}, opener, env)
 
 
 def save_token(path: Path, token: dict) -> None:
@@ -134,45 +246,48 @@ def load_token(path: Path) -> dict:
     return token
 
 
-def _opener(cfg: AppConfig):
-    if cfg.gateway_ip is None:
-        return urllib.request.build_opener()
-
-    class Pinned(urllib.request.HTTPHandler):
-        def http_open(self, req):
-            return None
-
-    class Direct(urllib.request.BaseHandler):
-        def https_open(self, req):
-            host = req.host
-            path = req.selector
-            headers = {k.capitalize(): v for k, v in req.header_items()}
-            context = ssl.create_default_context()
-            with socket.create_connection((cfg.gateway_ip, 443), timeout=20) as raw:
-                with context.wrap_socket(raw, server_hostname=host) as tls:
-                    request = f'GET {path} HTTP/1.1\r\nHost: {host}\r\n'
-                    request += ''.join(f'{k}: {v}\r\n' for k, v in headers.items())
-                    request += 'Connection: close\r\n\r\n'
-                    tls.sendall(request.encode())
-                    chunks = []
-                    while data := tls.recv(65536):
-                        chunks.append(data)
-            response = b''.join(chunks)
-            head, _, body = response.partition(b'\r\n\r\n')
-            status = int(head.split(b' ', 2)[1])
-            return urllib.request.addinfourl(__import__('io').BytesIO(body), {}, req.full_url, status)
-    return urllib.request.build_opener(Direct())
+def _fixed_ip_get(url: str, ip: str, headers: dict, context=None, timeout: int = 20, connect=None, ssl_context=None):
+    """Compatibility path retained for an explicit operator-configured fixed IP."""
+    from urllib.parse import urlparse
+    parsed = urlparse(url)
+    if parsed.scheme != 'https' or parsed.hostname != 'gateway.saxobank.com':
+        raise SaxoError('fixed-IP override is limited to the SIM gateway')
+    ctx = ssl_context or ssl.create_default_context()
+    with (connect or socket.create_connection)((ip, 443), timeout=timeout) as raw:
+        with ctx.wrap_socket(raw, server_hostname=parsed.hostname) as tls:
+            lines = [f'GET {parsed.path or "/"} HTTP/1.1', f'Host: {parsed.hostname}',
+                     'Accept: application/json', 'Connection: close']
+            lines += [f'{k}: {v}' for k, v in headers.items()]
+            tls.sendall(('\r\n'.join(lines) + '\r\n\r\n').encode())
+            chunks = []
+            while data := tls.recv(65536):
+                chunks.append(data)
+    response = b''.join(chunks)
+    head, sep, body = response.partition(b'\r\n\r\n')
+    if not sep or not head.startswith(b'HTTP/'):
+        raise SaxoError('invalid gateway response')
+    status = int(head.split(b' ', 2)[1])
+    if status != 200:
+        raise SaxoError(f'gateway returned HTTP {status}')
+    return body
 
 
-def accounts(cfg: AppConfig, token: dict, opener=None) -> list:
-    req = urllib.request.Request(cfg.gateway_base + ACCOUNTS_PATH,
-                                 headers={'Authorization': 'Bearer ' + token['access_token'],
-                                          'Accept': 'application/json'})
+def accounts(cfg: AppConfig, token: dict, opener=None, env: dict | None = None) -> list:
+    headers = {'Authorization': 'Bearer ' + token['access_token']}
+    url = cfg.gateway_base + ACCOUNTS_PATH
     try:
-        with (opener or _opener(cfg)).open(req, timeout=20) as r:
-            raw = r.read(1_048_577)
-    except (OSError, urllib.error.HTTPError):
-        raise SaxoError('account query failed') from None
+        if opener is not None:
+            raw = _request(url, 'GET', headers, opener=opener, env=env)
+        elif proxy_setting(env):
+            raw = _request(url, 'GET', headers, env=env)
+        elif cfg.gateway_ip:
+            raw = _fixed_ip_get(url, cfg.gateway_ip, headers)
+        else:
+            raw = _request(url, 'GET', headers)
+    except SaxoError:
+        raise
+    except (OSError, ValueError) as exc:
+        raise SaxoError(f'gateway {type(exc).__name__}') from None
     if len(raw) > 1_048_576:
         raise SaxoError('account response too large')
     try:
@@ -232,7 +347,8 @@ def authorize(cfg: AppConfig, path: Path, port: int, redirect_host: str = 'local
     server.server_close()
     if not server.auth_code:
         raise SaxoError('no authorization code')
-    token = exchange_code(cfg, server.auth_code, verifier, redirect_uri, urllib.request.build_opener())
+    token = exchange_code(cfg, server.auth_code, verifier, redirect_uri,
+                          opener=urllib.request.build_opener())
     save_token(path, token)
     pending.unlink(missing_ok=True)
     print('SIM authorization completed. Token stored locally; value not shown.', flush=True)
