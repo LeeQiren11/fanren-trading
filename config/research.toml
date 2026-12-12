@@ -1,0 +1,47 @@
+# AI 投研团队（只做研究和模拟，不连接任何下单接口）。操作者可改，AI 不能改。
+
+[schedule]
+# 按 A 股交易日历、北京时间。研究报告在早会前生成，早会第一个汇报。
+desk_at = "07:30"
+meeting_at = "08:20"
+
+# 每个市场的观察标的（研究专用数据，存放在 period=research_day，不进交易账本）。
+# anchor 用来给报告 7 天后打分：方向是否命中、上涨概率的 Brier 分数。
+[markets.cn_a]
+anchor = "510300"
+watch = ["510300", "600519", "300750"]
+[markets.hk]
+anchor = "02800"
+watch = ["02800", "00700", "09988"]
+[markets.us]
+anchor = "SPY"
+watch = ["SPY", "QQQ", "NVDA", "AAPL"]
+[markets.futures_cn]
+anchor = "au.c"          # 期货用每小时连续行情（交易系统已有）
+watch = ["au.c", "ag.c", "cu.c", "IF.c"]
+[markets.comex]
+anchor = "MGC.c"
+watch = ["MGC.c", "SIL.c"]
+
+# 数据来源与许可证（2026-12-12 核对）。research_only=true 的来源只用于研究报告，绝不进交易信号。
+# 商业授权尚未核实：对外销售前必须逐项确认。
+[sources.akshare]
+licence = "MIT"
+enabled = false          # 服务器上 pip install akshare 并实测后再打开
+research_only = true
+[sources.yfinance]
+licence = "Apache-2.0（非官方接口，限频，雅虎数据条款另计）"
+enabled = false
+research_only = true
+[sources.edgartools]
+licence = "MIT（数据来自 SEC EDGAR，需填写 identity）"
+enabled = false
+research_only = true
+identity = ""            # SEC 要求的联系人标识，由操作者填写，不写进代码
+
+[outputs]
+# 早会记录、学习资料、早报邮件、X 推文串里的一条。
+learning_dir = "learning"     # 相对数据目录；每天一份 Markdown，所有人可读、可学习
+email = true                  # 发信设置在设置页（mail_*），没填就只留在发件箱
+# X 账号还没定（币圈账号或新账号）：留空时推文只生成草稿，状态 needs_account，不会发出。
+x_account = ""

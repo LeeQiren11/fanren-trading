@@ -27,8 +27,9 @@ FUTURES = ("futures_cn", "comex")
 
 
 class Runner:
-    def __init__(self, store: Store, data_dir: Path, feeds: dict | None = None):
+    def __init__(self, store: Store, data_dir: Path, feeds: dict | None = None, db_path: Path | None = None):
         self.store, self.data_dir = store, data_dir
+        self.db_path = db_path or data_dir / "fanren.db"
         self.cfg = load_paper()
         self.plugins = {m: load_market(m) for m in (*FUTURES, "cn_a", "hk", "us")}
         self.feeds = feeds or {m: real_feed(m, self.cfg) for m in FUTURES}
@@ -182,7 +183,7 @@ class Runner:
         statement_jobs = [Job(m + ".reconciliation", p, time(17, 45),
                               lambda day, mid=m: self.statements(mid, day), catch_up=True)
                           for m, p in self.plugins.items()]
-        return equity_jobs + statement_jobs + [
+        return equity_jobs + statement_jobs + self.research_jobs() + [
             Job("futures_cn.research", cn, time(16, 30), research("futures_cn"), catch_up=True),
             Job("comex.research", cx, time(17, 30), research("comex"), catch_up=True),
             Job("futures_cn.calendar", cn, time(8, 0), self.refresh_cn_calendar, catch_up=True),
@@ -192,6 +193,25 @@ class Runner:
             Job("comex.preflight", cx, time(8, 0), self.preflight_fn("comex"), catch_up=True),
             Job("comex.equity", cx, time(17, 10), lambda day: self.desk("comex").record_day(day), catch_up=True),
         ]
+
+    def research_jobs(self) -> list[Job]:
+        """AI research team (research only): its own process before the morning meeting, so the AI calls
+        never hold up this loop and the worker can only write research tables; then the meeting."""
+        from .research import morning, sources
+        cfg = sources.load_config()
+        sched = cfg.get("schedule") or {}
+        cn = self.plugins["cn_a"]
+
+        def start_desk(day: date) -> str:
+            import subprocess
+            import sys
+            subprocess.Popen([sys.executable, "-m", "fanren.research.desk", "--db", str(self.db_path), "--day", day.isoformat()],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            return "投研团队已启动（独立进程）"
+
+        return [Job("research.desk", cn, time.fromisoformat(sched.get("desk_at", "07:30")), start_desk, window=timedelta(minutes=30)),
+                Job("research.meeting", cn, time.fromisoformat(sched.get("meeting_at", "08:20")),
+                    lambda day: morning.meeting(self.store, self.data_dir, cfg, day), catch_up=True, latest=time(11, 30))]
 
     def loop(self) -> None:
         jobs = self.jobs()
@@ -214,7 +234,7 @@ def main() -> None:
     from .maintenance import engine_lock
     with engine_lock(a.db):
         store = Store(a.db)
-        r = Runner(store, Path(a.db).parent)
+        r = Runner(store, Path(a.db).parent, db_path=Path(a.db))
         if a.once:
             print(r.refresh_cn_calendar(date.today()))
             for m in FUTURES:

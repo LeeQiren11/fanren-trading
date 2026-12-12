@@ -19,7 +19,8 @@ from typing import Optional
 from ..store import Store
 
 SECRETS = Path(os.environ.get("FANREN_SECRETS", "/opt/fanren/data/secrets.json"))
-FIELDS = ("ai_base_url", "ai_model", "ai_key", "ai_daily_calls")
+FIELDS = ("ai_base_url", "ai_model", "ai_key", "ai_daily_calls",
+          "mail_host", "mail_port", "mail_user", "mail_pass", "mail_from", "mail_to")
 
 
 class AIError(RuntimeError):
@@ -42,6 +43,8 @@ def save_settings(new: dict, path: Path = SECRETS) -> dict:
             cur[k] = v
     if "ai_daily_calls" in cur and not str(cur["ai_daily_calls"]).isdigit():
         raise ValueError("每日调用上限必须是整数")
+    if "mail_port" in cur and not str(cur["mail_port"]).isdigit():
+        raise ValueError("发信端口必须是整数")
     if cur.get("ai_base_url") and not cur["ai_base_url"].startswith("https://"):
         raise ValueError("接口地址必须以 https:// 开头")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -54,7 +57,9 @@ def save_settings(new: dict, path: Path = SECRETS) -> dict:
 
 def public_view(s: dict) -> dict:
     key = s.get("ai_key", "")
-    return {"ai_base_url": s.get("ai_base_url", ""), "ai_model": s.get("ai_model", ""),
+    mail = {k: s.get(k, "") for k in ("mail_host", "mail_port", "mail_user", "mail_from", "mail_to")}
+    mail["mail_pass"] = "已填" if s.get("mail_pass") else "未填"
+    return {**mail, "ai_base_url": s.get("ai_base_url", ""), "ai_model": s.get("ai_model", ""),
             "ai_daily_calls": s.get("ai_daily_calls", "60"),
             "ai_key": ("已填（尾号 " + key[-4:] + "）") if len(key) >= 8 else ("已填" if key else "未填")}
 
