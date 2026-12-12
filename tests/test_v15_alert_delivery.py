@@ -4,7 +4,7 @@ from datetime import timedelta
 
 import pytest
 
-from fanren.alerts import check, confirm_body, deliver, make_sender, sla_view, webhook_targets
+from fanren.alerts import USER_AGENT, check, confirm_body, deliver, make_sender, sla_view, webhook_targets
 from fanren.store import Store
 from test_v15_restart import NOW
 
@@ -103,6 +103,35 @@ def test_webhook_sender_confirms_without_echoing_the_endpoint_or_body(monkeypatc
     with pytest.raises(OSError, match="告警未送达$") as down:
         send({"id": 7, "kind": "feed:futures_cn", "reason": "行情中断", "opened": NOW.isoformat()})
     assert "pass" not in str(down.value) and "oncall.invalid" not in str(down.value)
+
+
+def test_primary_and_escalation_posts_send_explicit_user_agent(monkeypatch):
+    agents = []
+
+    class Response:
+        status = 200
+
+        def read(self, n):
+            return b'{"accepted": true, "id": 7}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_open(req, timeout):
+        agents.append(req.get_header("User-agent"))
+        return Response()
+
+    monkeypatch.setattr("fanren.alerts.urllib.request.urlopen", fake_open)
+    event = {"id": 7, "kind": "feed:futures_cn", "reason": "行情中断", "opened": NOW.isoformat()}
+    send, escalate = webhook_targets({
+        "FANREN_ALERT_WEBHOOK": "https://oncall.invalid/hook",
+        "FANREN_ALERT_ESCALATION_WEBHOOK": "https://oncall.invalid/escalate"})
+    assert send(event)["accepted"] is True and escalate(event)["accepted"] is True
+    assert agents == [USER_AGENT, USER_AGENT]
+    assert USER_AGENT == "fanren-alerts/0.1.0" and "Python-urllib" not in USER_AGENT
 
 
 def test_targets_stay_unset_until_the_owner_supplies_https_urls():

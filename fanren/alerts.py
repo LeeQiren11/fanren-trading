@@ -12,8 +12,11 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
+from . import __version__
 from .core.portfolio import active_halt
 from .store import Store
+
+USER_AGENT = f"fanren-alerts/{__version__}"
 
 SLA = timedelta(minutes=5)
 ESCALATE_AFTER = timedelta(minutes=2)
@@ -209,7 +212,8 @@ def make_sender(url):
         payload = {field: event[field] for field in ("id", "kind", "reason", "opened")}
         req = urllib.request.Request(
             target, json.dumps(payload, ensure_ascii=False).encode(),
-            {"Content-Type": "application/json", "Idempotency-Key": str(event["id"])}, method="POST")
+            {"Content-Type": "application/json", "Idempotency-Key": str(event["id"]),
+             "User-Agent": USER_AGENT}, method="POST")
         try:
             with urllib.request.urlopen(req, timeout=5) as response:
                 raw = response.read(4096)
