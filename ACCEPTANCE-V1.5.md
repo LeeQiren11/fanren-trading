@@ -52,3 +52,17 @@ main 旧库迁移与回退演练使用一条 2 手黄金成交、止损 596、�
 从 57a54eb 升级时在途委托为零。实例端已将一致性备份恢复至独立目录并执行两次迁移，升级后核对保留原有 6 笔成交，SQLite 完整性检查为 ok。备份路径由项目方留存于实例。现场曾隔离测试进程与运行账户的 AI 配置，修正服务账户的源码读取权限，并跳过安装脚本重复配置 UFW 的步骤。现场报告确认 SSH 来源拒绝规则逐行一致。
 
 本次实例证据由项目方提供。四周运行、官方券商回单及实盘表现均未取得。
+
+## 富途与 Saxo 只读接入（2026-12-12）
+
+富途只读层仅实现模拟账户、资金与持仓查询，离线用例 32 项（tests/test_futu_reader.py、tests/test_futu_positions.py）。未取得富途授权，未下单。
+
+Saxo 走开发者门户 SIM 应用，PKCE、交易权限关闭。saxo.py 只允许四个只读路径：账户、余额、持仓、未结订单；不存在下单、改单、撤单函数。令牌存 data/（已忽略），权限 600，界面只显示记录数与字段名。
+
+本机经 SSH SOCKS5（FANREN_SAXO_PROXY=socks5h://127.0.0.1:1080）实跑，出口为中国香港实例。实际结果：账户 1 个、EUR 试用账户；余额 1 条、CalculationReliability=Ok、总资产与现金均 EUR 1,000,000.00；持仓 0、未结订单 0；余额内的 OpenPositionsCount 与 OrdersCount 与列表一致。
+
+覆盖要点：令牌过期时按 refresh_token 自动刷新并单次重试 401，其余状态不重试；刷新不要求 PKCE code_verifier；分页链接仅接受同主机同只读路径；余额单对象与列表响应分别校验，缺失字段不被当成零；金额一律 Decimal，布尔与 NaN 拒绝；CalculationReliability 仅 Ok 计为可信，OkWithConditions 为有条件，其余计为受损；错误只保留 HTTP 状态或异常类型。定向用例 64 项。
+
+复跑：FANREN_SAXO_PROXY=socks5h://127.0.0.1:1080 python -m fanren.trading.saxo snapshot
+
+边界：这是券商模拟环境的只读快照，不是官方回单，不是日终对账，不代表任何品种可交易或已获交易权限。交易权限关闭后不可修改，模拟下单须另建应用并重新授权。余额口径为 Saxo 自身计算，未与本地账本核平。

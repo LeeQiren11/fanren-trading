@@ -26,6 +26,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Callable
 
@@ -33,6 +34,12 @@ SIM_AUTHORIZE = 'https://sim.logonvalidation.net/authorize'
 SIM_TOKEN = 'https://sim.logonvalidation.net/token'
 SIM_GATEWAY = 'https://gateway.saxobank.com/sim/openapi'
 ACCOUNTS_PATH = '/port/v1/accounts/me'
+BALANCES_PATH = '/port/v1/balances/me'
+POSITIONS_PATH = '/port/v1/positions/me'
+ORDERS_PATH = '/port/v1/orders/me'
+READ_PATHS = (ACCOUNTS_PATH, BALANCES_PATH, POSITIONS_PATH, ORDERS_PATH)
+MAX_PAGES = 20
+PAGE_SIZE = 100
 UNRESERVED = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~')
 
 
@@ -223,10 +230,13 @@ def exchange_code(cfg: AppConfig, code: str, verifier: str, redirect_uri: str,
                                  'code_verifier': verifier}, opener, env)
 
 
-def refresh(cfg: AppConfig, refresh_token: str, verifier: str,
+def refresh(cfg: AppConfig, refresh_token: str, verifier: str | None = None,
             opener=None, env: dict | None = None) -> dict:
-    return _post(cfg.token_url, {'grant_type': 'refresh_token', 'client_id': cfg.app_key,
-                                 'refresh_token': refresh_token, 'code_verifier': verifier}, opener, env)
+    fields = {'grant_type': 'refresh_token', 'client_id': cfg.app_key,
+              'refresh_token': refresh_token}
+    if verifier:
+        fields['code_verifier'] = verifier
+    return _post(cfg.token_url, fields, opener, env)
 
 
 def save_token(path: Path, token: dict) -> None:
@@ -244,6 +254,35 @@ def load_token(path: Path) -> dict:
     if not isinstance(token.get('access_token'), str):
         raise SaxoError('invalid stored token')
     return token
+
+
+def _expired(token: dict, skew: int = 60) -> bool:
+    raw = token.get('_expires_at')
+    if not isinstance(raw, str):
+        return True
+    try:
+        expires = datetime.fromisoformat(raw)
+    except ValueError:
+        return True
+    if expires.tzinfo is None:
+        return True
+    return expires - datetime.now(timezone.utc) <= timedelta(seconds=skew)
+
+
+def ensure_token(cfg: AppConfig, path: Path, opener=None, env: dict | None = None,
+                 force: bool = False) -> dict:
+    """Return a usable token, refreshing and re-persisting it when expired."""
+    token = load_token(path)
+    if not force and not _expired(token):
+        return token
+    refresh_token = token.get('refresh_token')
+    if not isinstance(refresh_token, str) or not refresh_token:
+        raise SaxoError('token expired and no refresh token')
+    fresh = refresh(cfg, refresh_token, opener=opener, env=env)
+    if not isinstance(fresh.get('refresh_token'), str):
+        fresh['refresh_token'] = refresh_token
+    save_token(path, fresh)
+    return fresh
 
 
 def _fixed_ip_get(url: str, ip: str, headers: dict, context=None, timeout: int = 20, connect=None, ssl_context=None):
@@ -272,35 +311,211 @@ def _fixed_ip_get(url: str, ip: str, headers: dict, context=None, timeout: int =
     return body
 
 
-def accounts(cfg: AppConfig, token: dict, opener=None, env: dict | None = None) -> list:
+def _get_raw(cfg: AppConfig, token: dict, path: str, query: str = '',
+             opener=None, env: dict | None = None) -> bytes:
+    """GET a whitelisted read-only gateway path; no order or write endpoint exists here."""
+    if path not in READ_PATHS:
+        raise SaxoError('read endpoint not allowed')
     headers = {'Authorization': 'Bearer ' + token['access_token']}
-    url = cfg.gateway_base + ACCOUNTS_PATH
+    url = cfg.gateway_base + path + query
     try:
         if opener is not None:
-            raw = _request(url, 'GET', headers, opener=opener, env=env)
-        elif proxy_setting(env):
-            raw = _request(url, 'GET', headers, env=env)
-        elif cfg.gateway_ip:
-            raw = _fixed_ip_get(url, cfg.gateway_ip, headers)
-        else:
-            raw = _request(url, 'GET', headers)
+            return _request(url, 'GET', headers, opener=opener, env=env)
+        if proxy_setting(env):
+            return _request(url, 'GET', headers, env=env)
+        if cfg.gateway_ip:
+            return _fixed_ip_get(url, cfg.gateway_ip, headers)
+        return _request(url, 'GET', headers)
     except SaxoError:
         raise
     except (OSError, ValueError) as exc:
         raise SaxoError(f'gateway {type(exc).__name__}') from None
-    if len(raw) > 1_048_576:
-        raise SaxoError('account response too large')
+
+
+def _payload(raw: bytes):
+    if len(raw) > MAX_RESPONSE:
+        raise SaxoError('response too large')
     try:
-        payload = json.loads(raw)
+        payload = json.loads(raw, parse_float=Decimal)
     except ValueError:
-        raise SaxoError('invalid account response') from None
-    if isinstance(payload, dict):
-        data = payload.get('data', payload.get('Data', []))
-    else:
-        data = payload
-    if not isinstance(data, list):
-        raise SaxoError('unexpected account response')
+        raise SaxoError('invalid gateway response') from None
+    if not isinstance(payload, (dict, list)):
+        raise SaxoError('unexpected gateway response')
+    return payload
+
+
+def _envelope(payload) -> tuple[list, str | None]:
+    """Unwrap a Saxo list response; refuse shapes that would look silently empty."""
+    if isinstance(payload, list):
+        return payload, None
+    for key in ('data', 'Data'):
+        if key in payload:
+            data = payload[key]
+            if not isinstance(data, list):
+                raise SaxoError('unexpected gateway response')
+            link = payload.get('__next')
+            if link is not None and not isinstance(link, str):
+                raise SaxoError('invalid paging link')
+            return data, link
+    raise SaxoError('unexpected gateway response')
+
+
+def _paging_url(cfg: AppConfig, link: str) -> str:
+    base = urllib.parse.urlparse(cfg.gateway_base)
+    if not link or len(link) > 2048:
+        raise SaxoError('invalid paging link')
+    if link.startswith('/'):
+        link = f'{base.scheme}://{base.netloc}{link}'
+    target = urllib.parse.urlparse(link)
+    if target.scheme != 'https' or target.hostname != base.hostname:
+        raise SaxoError('invalid paging link')
+    if target.port not in (None, 443) or target.username or target.password:
+        raise SaxoError('invalid paging link')
+    prefix = base.path.rstrip('/')
+    if not target.path.startswith(prefix + '/') or target.path[len(prefix):] not in READ_PATHS:
+        raise SaxoError('invalid paging link')
+    return link
+
+
+def _listed(cfg: AppConfig, token: dict, path: str, opener=None, env: dict | None = None) -> list:
+    rows, link = [], None
+    for page in range(MAX_PAGES):
+        if page == 0:
+            raw = _get_raw(cfg, token, path, f'?$top={PAGE_SIZE}', opener, env)
+        else:
+            link = _paging_url(cfg, link)
+            raw = _request(link, 'GET', {'Authorization': 'Bearer ' + token['access_token']},
+                           opener=opener, env=env)
+        page_rows, link = _envelope(_payload(raw))
+        rows.extend(page_rows)
+        if not link:
+            return rows
+    raise SaxoError('too many result pages')
+
+
+def accounts(cfg: AppConfig, token: dict, opener=None, env: dict | None = None) -> list:
+    raw = _get_raw(cfg, token, ACCOUNTS_PATH, opener=opener, env=env)
+    data, link = _envelope(_payload(raw))
+    if link:
+        raise SaxoError('unexpected paged account response')
     return data
+
+
+def balances(cfg: AppConfig, token: dict, opener=None, env: dict | None = None) -> list:
+    """balances/me returns a single balance object, not a Data list."""
+    raw = _get_raw(cfg, token, BALANCES_PATH, opener=opener, env=env)
+    payload = _payload(raw)
+    if isinstance(payload, dict) and ('data' in payload or 'Data' in payload):
+        rows, link = _envelope(payload)
+        if link:
+            raise SaxoError('unexpected paged balance response')
+        return rows
+    if not isinstance(payload, dict) or 'Currency' not in payload:
+        raise SaxoError('unexpected balance response')
+    return [payload]
+
+
+def positions(cfg: AppConfig, token: dict, opener=None, env: dict | None = None) -> list:
+    return _listed(cfg, token, POSITIONS_PATH, opener, env)
+
+
+def open_orders(cfg: AppConfig, token: dict, opener=None, env: dict | None = None) -> list:
+    return _listed(cfg, token, ORDERS_PATH, opener, env)
+
+
+def _money(value, field: str) -> Decimal:
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
+        raise SaxoError(f'invalid {field}')
+    try:
+        amount = value if isinstance(value, Decimal) else Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        raise SaxoError(f'invalid {field}') from None
+    if not amount.is_finite():
+        raise SaxoError(f'invalid {field}')
+    return amount
+
+
+def _text(record: dict, field: str, where: str) -> str:
+    value = record.get(field)
+    if not isinstance(value, str) or not value:
+        raise SaxoError(f'missing {field} in {where}')
+    return value
+
+
+RELIABILITY = frozenset({
+    'ApproximatedPrice', 'CurrencyConversionFailed', 'FailedToCalculateCollateral',
+    'NoMarketAccess', 'Ok', 'OkWithConditions', 'PricePending', 'SystemError', 'UnknownPrice'})
+TRUSTED_RELIABILITY = frozenset({'Ok'})
+CONDITIONAL_RELIABILITY = frozenset({'OkWithConditions'})
+
+
+def _count(record: dict, field: str) -> int | None:
+    value = record.get(field)
+    if value is None:
+        return None
+    number = _money(value, field)
+    if number != number.to_integral_value() or number < 0:
+        raise SaxoError(f'invalid {field}')
+    return int(number)
+
+
+def summarize(account_rows: list, balance_rows: list, position_rows: list, order_rows: list) -> dict:
+    """Aggregate read-only state without exposing account keys, tokens or logins."""
+    currencies = set()
+    trial = 0
+    for row in account_rows:
+        if not isinstance(row, dict):
+            raise SaxoError('invalid account record')
+        currencies.add(_text(row, 'Currency', 'account'))
+        if row.get('IsTrialAccount') is True:
+            trial += 1
+
+    reliability = {'trusted': 0, 'conditional': 0, 'impaired': 0}
+    totals: dict[str, Decimal] = {}
+    cash: dict[str, Decimal] = {}
+    declared_positions = declared_orders = 0
+    for row in balance_rows:
+        if not isinstance(row, dict):
+            raise SaxoError('invalid balance record')
+        cur = _text(row, 'Currency', 'balance')
+        state = row.get('CalculationReliability')
+        if state not in RELIABILITY:
+            raise SaxoError('unknown balance reliability')
+        bucket = ('trusted' if state in TRUSTED_RELIABILITY else
+                  'conditional' if state in CONDITIONAL_RELIABILITY else 'impaired')
+        reliability[bucket] += 1
+        for field, sink in (('TotalValue', totals), ('CashBalance', cash)):
+            if field in row:
+                sink[cur] = sink.get(cur, Decimal(0)) + _money(row[field], field)
+        declared_positions += _count(row, 'OpenPositionsCount') or 0
+        declared_orders += _count(row, 'OrdersCount') or 0
+
+    asset_types: dict[str, int] = {}
+    for row in position_rows:
+        if not isinstance(row, dict):
+            raise SaxoError('invalid position record')
+        base = row.get('NetPositionBase')
+        if not isinstance(base, dict):
+            raise SaxoError('missing NetPositionBase in position')
+        asset = _text(base, 'AssetType', 'position')
+        _money(base.get('Amount'), 'Amount')
+        asset_types[asset] = asset_types.get(asset, 0) + 1
+
+    statuses: dict[str, int] = {}
+    for row in order_rows:
+        if not isinstance(row, dict):
+            raise SaxoError('invalid order record')
+        status = _text(row, 'Status', 'order')
+        statuses[status] = statuses.get(status, 0) + 1
+
+    return {'accounts': len(account_rows), 'trial': trial,
+            'currencies': sorted(currencies), 'reliability': reliability,
+            'total_value': totals, 'cash': cash,
+            'positions': len(position_rows), 'asset_types': asset_types,
+            'orders': len(order_rows), 'statuses': statuses,
+            'declared_positions': declared_positions, 'declared_orders': declared_orders,
+            'positions_agree': None if not balance_rows else declared_positions == len(position_rows),
+            'orders_agree': None if not balance_rows else declared_orders == len(order_rows)}
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
@@ -354,6 +569,18 @@ def authorize(cfg: AppConfig, path: Path, port: int, redirect_host: str = 'local
     print('SIM authorization completed. Token stored locally; value not shown.', flush=True)
 
 
+def _with_token_retry(cfg: AppConfig, token_path: Path, call, env: dict | None = None):
+    """Refresh once and retry only on 401; never loops and never hides other errors."""
+    token = ensure_token(cfg, token_path, env=env)
+    try:
+        return call(token)
+    except SaxoError as exc:
+        if str(exc) != 'GET HTTP 401':
+            raise
+    token = ensure_token(cfg, token_path, env=env, force=True)
+    return call(token)
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest='action', required=True)
@@ -361,19 +588,44 @@ def main():
     a.add_argument('--config', default='data/saxo-sim.json')
     a.add_argument('--token', default='data/saxo-sim-token.json')
     a.add_argument('--port', type=int, default=8765)
-    q = sub.add_parser('accounts')
-    q.add_argument('--config', default='data/saxo-sim.json')
-    q.add_argument('--token', default='data/saxo-sim-token.json')
+    for name in ('accounts', 'snapshot'):
+        q = sub.add_parser(name)
+        q.add_argument('--config', default='data/saxo-sim.json')
+        q.add_argument('--token', default='data/saxo-sim-token.json')
     args = ap.parse_args()
     root = Path(__file__).resolve().parents[2]
     cfg = AppConfig.load(root / args.config)
     token_path = root / args.token
     if args.action == 'authorize':
         authorize(cfg, token_path, args.port)
-    else:
-        rows = accounts(cfg, load_token(token_path))
+    elif args.action == 'accounts':
+        rows = _with_token_retry(cfg, token_path, lambda t: accounts(cfg, t))
         # Do not print keys or client numbers; only the shape needed for wiring.
         print(f'account records: {len(rows)}; fields: {sorted(rows[0]) if rows else []}')
+    else:
+        acc = _with_token_retry(cfg, token_path, lambda t: accounts(cfg, t))
+        bal = _with_token_retry(cfg, token_path, lambda t: balances(cfg, t))
+        pos = _with_token_retry(cfg, token_path, lambda t: positions(cfg, t))
+        orders = _with_token_retry(cfg, token_path, lambda t: open_orders(cfg, t))
+        s = summarize(acc, bal, pos, orders)
+        money = lambda m: ', '.join(f'{c} {v:,.2f}' for c, v in sorted(m.items())) or 'none'
+        rel = s['reliability']
+        print(f"accounts: {s['accounts']}; trial: {s['trial']}; currencies: {', '.join(s['currencies']) or 'none'}")
+        print(f"balances: {len(bal)}; trusted {rel['trusted']}, conditional {rel['conditional']}, "
+              f"impaired {rel['impaired']}")
+        print(f"total value: {money(s['total_value'])}; cash: {money(s['cash'])}")
+        types = ', '.join(f'{k} x{v}' for k, v in sorted(s['asset_types'].items())) or 'none'
+        print(f"positions: {s['positions']}; asset types: {types}")
+        statuses = ', '.join(f'{k} {v}' for k, v in sorted(s['statuses'].items())) or 'none'
+        print(f'open orders: {s["orders"]}; statuses: {statuses}')
+        agree = 'n/a (no balance)'
+        if s['positions_agree'] is not None:
+            agree = ('positions agree' if s['positions_agree'] else
+                     f"POSITION COUNT MISMATCH (balance reports {s['declared_positions']})")
+        orders_agree = ('orders agree' if s['orders_agree'] else
+                        f"ORDER COUNT MISMATCH (balance reports {s['declared_orders']})") \
+            if s['orders_agree'] is not None else 'n/a'
+        print(f'cross-check: {agree}; {orders_agree}')
 
 
 if __name__ == '__main__':
