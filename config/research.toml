@@ -2,8 +2,8 @@
 
 [schedule]
 # 按 A 股交易日历、北京时间。研究报告在早会前生成，早会第一个汇报。
-desk_at = "07:30"
-meeting_at = "08:20"
+desk_at = "06:30"
+meeting_at = "07:20"
 
 # 每个市场的观察标的（研究专用数据，存放在 period=research_day，不进交易账本）。
 # anchor 用来给报告 7 天后打分：方向是否命中、上涨概率的 Brier 分数。
