@@ -101,3 +101,5 @@ saxo.py 仅增加 /ref/v1/instruments 与 /ref/v1/instruments/details/{Uic}/{Ass
 复跑：python -m pytest -q tests/test_desk_saxo.py
 
 边界：这是本机交易台的只读券商面板，不等于官方回单或日终对账；当前没有有效 SIM 授权，实时数据需重新授权后才可复核。面板不能下单，也不改变交易权限。
+
+合并核验：本面板提交已变基到集成分支 19875f3（含 PR #8–#14 的交叉核对、告警送达、研究台等改动），冲突仅 ACCEPTANCE-V1.5.md，已保留双方章节。合并后全量 **349 passed**，0 失败、0 跳过，730.95 秒（macOS / Python 3.13.12）；面板相关定向 124 项通过。推送提交 b00343d4d5e393ba3add427404c8b5037302f885。
