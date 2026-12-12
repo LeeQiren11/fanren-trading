@@ -160,6 +160,8 @@ function futBlock(m){
 }
 const ASSETS=[["ContractFutures","期货"],["Stock","股票"],["Etf","ETF"],["StockOption","股票期权"],["FuturesOption","期货期权"],["FxSpot","外汇"],["CfdOnStock","股票差价合约"],["Bond","债券"]];
 const REL={trusted:"可信",conditional:"有条件",impaired:"受损"};
+const assetName=a=>{const hit=ASSETS.find(([v])=>v===a);return hit?hit[1]:(a||"")};
+const assetLabel=a=>`<span title="${esc(a||"")}">${esc(assetName(a))}</span>`;
 let simQ="",simA="",simRows=null,simDetail=null,simErr="";
 const simMoney=(v,c)=>v==null?"—":Number(v).toLocaleString("zh-CN",{minimumFractionDigits:2,maximumFractionDigits:2})+" "+esc(c||"");
 const agree=v=>v==null?`<span class="sub">未提供</span>`:v?`<span class="up">一致</span>`:`<span class="down">不一致</span>`;
@@ -199,7 +201,7 @@ function simResults(){
   if(!simRows.available)return `<div class="warn">检索失败：${esc(simRows.reason||"未知原因")}</div>`;
   if(!simRows.instruments.length)return `<div class="empty">没有匹配的合约</div>`;
   const rows=simRows.instruments.map(r=>`<tr><td>${esc(r.symbol||"—")}</td><td class="sub">${esc(r.description||"—")}</td>
-    <td>${esc(r.exchange||"—")}</td><td class="sub">${esc(r.asset||"")}</td><td class="sub">${esc(r.uic??"")}</td>
+    <td>${esc(r.exchange||"—")}</td><td class="sub">${assetLabel(r.asset)}</td><td class="sub">${esc(r.uic??"")}</td>
     <td><button class="spec" data-uic="${esc(r.uic??"")}" data-asset="${esc(r.asset||"")}" style="background:none;border:1px solid var(--line);color:var(--dim);border-radius:6px;padding:2px 8px;cursor:pointer;font:inherit">规格</button></td></tr>`).join("");
   return `<table><tr><th>代码</th><th>名称</th><th>交易所</th><th>类型</th><th>Uic</th><th></th></tr>${rows}</table>`;
 }
@@ -227,7 +229,7 @@ function renderSim(){
       <td>${simMoney(b.margin_available,b.currency)}</td><td class="sub">${esc(REL[b.reliability]||b.reliability||"未知")}${b.reliability==="OkWithConditions"?"（有条件）":""}</td></tr>`).join("")}</table>`
     :`<div class="empty">没有余额记录</div>`;
   const pos=sim.positions.length?`<table><tr><th>代码</th><th>类型</th><th>数量</th><th>开仓价</th><th>现价</th></tr>
-    ${sim.positions.map(p=>`<tr><td>${esc(p.symbol||("Uic "+ (p.uic??"—")))}</td><td class="sub">${esc(p.asset||"")}</td>
+    ${sim.positions.map(p=>`<tr><td>${esc(p.symbol||("Uic "+ (p.uic??"—")))}</td><td class="sub">${assetLabel(p.asset)}</td>
       <td class="${Number(p.amount)<0?"down":"up"}">${esc(p.amount??"—")}</td><td>${esc(p.open_price??"—")}</td><td>${esc(p.current_price??"—")}</td></tr>`).join("")}</table>`
     :`<div class="empty">模拟账户当前没有持仓</div>`;
   const ord=sim.orders.length?`<table><tr><th>代码</th><th>方向</th><th>数量</th><th>已成</th><th>状态</th></tr>
