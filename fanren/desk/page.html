@@ -193,10 +193,58 @@ footer{padding:10px 14px 16px;color:var(--mute);font-size:10.5px;display:flex;ga
 .still *,.still *:before,.still *:after{animation:none!important;transition:none!important}
 @media (prefers-reduced-motion: reduce){*{animation:none!important}}
 @media(max-width:920px){.top{gap:10px 14px}.huge{font-size:30px}}
+/* ===== FX layer: 3D space, flowing data, holo panels. body.fx-hi / fx-lo / fx-off ===== */
+body:not(.biz){background:transparent} /* let the fixed 3D layers show through */
+#space{position:fixed;inset:0;z-index:-1;width:100vw;height:100vh;pointer-events:none;display:block}
+.gridbg{z-index:-2}
+body.fx-off #space,body.biz #space{display:none}
+body.fx-hi .p>h3,body.fx-lo .p>h3{background:linear-gradient(90deg,transparent,var(--cy),var(--vi),transparent) no-repeat;background-size:35% 1px;background-position:-40% 100%;animation:edge 5s linear infinite}
+body.biz .p>h3{animation:none;background:none}
+@keyframes edge{to{background-position:160% 100%}}
+body.fx-hi .p{transform-style:preserve-3d;transition:transform .25s ease,box-shadow .25s ease;will-change:transform}
+body.fx-hi:not(.biz) .p:hover{box-shadow:0 0 0 1px #19e3ff55,0 18px 40px -18px #19e3ff66,0 0 30px -10px #a46bff55}
+.holo{position:absolute;inset:0;pointer-events:none;background:radial-gradient(400px circle at var(--mx,50%) var(--my,0%),rgba(25,227,255,.10),transparent 45%);opacity:0;transition:opacity .3s}
+body.fx-hi:not(.biz) .p:hover>.holo{opacity:1}
+/* logo spins in 3D, brand title glitches now and then */
+body:not(.fx-off):not(.biz) .logo{animation:spin3d 6s linear infinite;transform-style:preserve-3d}
+@keyframes spin3d{to{transform:perspective(200px) rotateY(360deg)}}
+body:not(.fx-off):not(.biz) .brand b{position:relative;animation:glitch 7s steps(1) infinite}
+@keyframes glitch{0%,93%,100%{text-shadow:none;transform:none}94%{text-shadow:-2px 0 #ff2e6a,2px 0 #19e3ff;transform:translateX(1px)}96%{text-shadow:2px 0 #ff2e6a,-2px 0 #19e3ff;transform:translateX(-1px) skewX(-6deg)}98%{text-shadow:none;transform:none}}
+/* workflow conveyor */
+.wfwrap{position:relative}
+.wfline{display:block;width:100%;height:56px;margin-bottom:6px}
+body.fx-off .wfline,body.biz .wfline{height:0;margin:0}
+/* 3D AI network canvas */
+.net3d{position:relative;height:340px}
+.net3d canvas{position:absolute;inset:0;width:100%;height:100%}
+.net3d .hud{position:absolute;left:8px;bottom:6px;font:10px var(--mono);color:var(--mute);letter-spacing:.06em}
+.net3d .hud b{color:var(--cy)}
+/* decision trace: a beam runs through each row */
+.trace .tr{position:relative}
+body:not(.fx-off):not(.biz) .trace .tr:after{content:"";position:absolute;top:50%;left:120px;right:0;height:2px;margin-top:-1px;background:linear-gradient(90deg,transparent,var(--cy),#fff,var(--cy),transparent) no-repeat;background-size:18% 100%;background-position:-30% 0;animation:beam 3.2s cubic-bezier(.6,0,.4,1) infinite;animation-delay:calc(var(--i,0)*.35s);pointer-events:none;filter:drop-shadow(0 0 4px var(--cy));opacity:.9}
+@keyframes beam{to{background-position:130% 0}}
+.trace .st{position:relative;z-index:1;background:rgba(7,11,21,.85)}
+body.biz .trace .st{background:var(--panel)}
+/* donut becomes a spinning reactor ring */
+.donut{transform-style:preserve-3d}
+body:not(.fx-off):not(.biz) .donut:before{content:"";position:absolute;inset:-8px;border-radius:50%;border:1px dashed #19e3ff88;animation:ring 14s linear infinite;box-shadow:0 0 24px #19e3ff33,inset 0 0 18px #a46bff33}
+@keyframes ring{to{transform:rotate(360deg)}}
+body:not(.fx-off):not(.biz) .donut{box-shadow:0 0 30px -6px #19e3ff66}
+/* big numbers glow and count up */
+body:not(.fx-off):not(.biz) .huge{animation:breathe 4s ease-in-out infinite}
+@keyframes breathe{50%{text-shadow:0 0 34px rgba(25,227,255,.55),0 0 2px #fff}}
+/* new-event flash */
+.flash{position:fixed;right:16px;top:64px;z-index:50;font:700 12px var(--mono);color:#04060c;background:var(--up);padding:4px 10px;border-radius:3px;box-shadow:0 0 24px var(--up);opacity:0;transform:translateY(-8px);transition:all .35s;pointer-events:none;letter-spacing:.1em}
+.flash.on{opacity:1;transform:none}
+body.biz .flash{box-shadow:none}
+.fxlv{font:10px var(--mono)}
+@media (prefers-reduced-motion: reduce){#space{display:none}.wfline{height:0}}
 </style>
 </head>
 <body>
 <div class="gridbg"></div>
+<canvas id="space" aria-hidden="true"></canvas>
+<div class="flash" id="flash">● 新事件</div>
 <div class="top">
   <div class="brand"><div class="logo"></div><div><b>凡人修仙交易系统</b><small>四市场 AI 交易台 · 仅模拟盘</small></div></div>
   <div class="kv"><span>系统</span><b id="k_sys">—</b></div>
@@ -238,18 +286,27 @@ const SIM_TAB="Saxo 模拟", AI_TAB="AI 工作台";
 
 let snap=null, sim=null, tab=localStorage.getItem("fanren_tab")||"总览", lastBody="";
 function setTheme(t){document.body.classList.toggle("biz",t==="biz");$("#theme").textContent=t==="biz"?"切换霓虹":"切换商务";localStorage.setItem("fanren_theme",t)}
-function setFx(still){document.body.classList.toggle("still",still);$("#fx").textContent=still?"▶ 开启动效":"⏸ 暂停动效";localStorage.setItem("fanren_fx",still?"still":"on")}
+const FXL={hi:"特效 高",lo:"特效 低",off:"特效 关"};
+let fxLevel="hi";
+function autoFx(){
+  try{if(matchMedia("(prefers-reduced-motion: reduce)").matches)return "off"}catch(e){}
+  const small=innerWidth<760||(navigator.hardwareConcurrency||8)<=4||(navigator.deviceMemory||8)<=4;
+  return small?"lo":"hi";
+}
+function setFx(lv){fxLevel=FXL[lv]?lv:"hi";const b=document.body.classList;["fx-hi","fx-lo","fx-off"].forEach(c=>b.remove(c));b.add("fx-"+fxLevel);
+  b.toggle("still",fxLevel==="off");$("#fx").textContent="◆ "+FXL[fxLevel];try{localStorage.setItem("fanren_fx2",fxLevel)}catch(e){}
+  if(window.FX)window.FX.level(fxLevel)}
 const q=new URLSearchParams(location.search);
 setTheme(location.pathname==="/biz"?"biz":location.pathname==="/neon"||q.has("neon")?"neon":(localStorage.getItem("fanren_theme")||"neon"));
-setFx(localStorage.getItem("fanren_fx")==="still");
+setFx((()=>{try{return localStorage.getItem("fanren_fx2")}catch(e){return null}})()||autoFx());
 $("#theme").onclick=()=>{setTheme(document.body.classList.contains("biz")?"neon":"biz");render()};
-$("#fx").onclick=()=>setFx(!document.body.classList.contains("still"));
+$("#fx").onclick=()=>setFx(fxLevel==="hi"?"lo":fxLevel==="lo"?"off":"hi");
 function tickClock(){$("#clock").textContent=new Date().toLocaleTimeString("zh-CN",{timeZone:"Asia/Shanghai",hour12:false})}
 tickClock();setInterval(tickClock,1000);
 
 const allMarkets=()=>snap.desks.flatMap(d=>d.markets.map(m=>({...m,desk:d.name})));
 const AI=()=>snap.ai||{};
-const P=(title,en,body,extra="",cls2="")=>`<section class="p ${cls2}"><h3>${title}${en?` <em>${en}</em>`:""}${extra?`<span class="r">${extra}</span>`:""}</h3><div class="body">${body}</div></section>`;
+const P=(title,en,body,extra="",cls2="")=>`<section class="p ${cls2}"><i class="holo"></i><h3>${title}${en?` <em>${en}</em>`:""}${extra?`<span class="r">${extra}</span>`:""}</h3><div class="body">${body}</div></section>`;
 const evChips=ids=>(ids||[]).map(id=>{const e=(AI().research||{}).evidence||{};const lab=(e[id]||{}).label||"";return `<span class="ev" title="${esc(lab)}">${esc(id)}</span>`}).join("");
 
 function nav(){
@@ -335,24 +392,27 @@ function heroGate(){
 function workflows(){
   const w=AI().workflows||[];
   const dot={ok:"ok",bad:"bad",idle:""};
-  return `<div class="wf">${w.map(s=>`<div class="wfl ${esc(s.status)}"><div class="n"><span class="dot ${dot[s.status]||""}"></span>${String(s.n).padStart(2,"0")} · ${esc(s.en)}</div>
-    <b class="t">${esc(s.name)}</b><div class="mx">${s.metrics.map(([k,v])=>`<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div><div class="o">→ ${esc(s.out)}</div></div>`).join("")}</div>`;
+  return `<div class="wfwrap"><canvas class="wfline" aria-hidden="true"></canvas><div class="wf">${w.map(s=>`<div class="wfl ${esc(s.status)}"><div class="n"><span class="dot ${dot[s.status]||""}"></span>${String(s.n).padStart(2,"0")} · ${esc(s.en)}</div>
+    <b class="t">${esc(s.name)}</b><div class="mx">${s.metrics.map(([k,v])=>`<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div><div class="o">→ ${esc(s.out)}</div></div>`).join("")}</div></div>`;
 }
-function network(){
+function netModel(){
   const roles=Object.fromEntries(((AI().usage||{}).roles||[]).map(r=>[r.role,r]));
   const wf=Object.fromEntries((AI().workflows||[]).map(s=>[s.en,s]));
-  const N=[["行情分析员",12,22,"#19e3ff","看价格与招式"],["基本面分析员",12,62,"#19e3ff","拆财报与公告"],["多方研究员",38,14,"#00ffa3","两轮辩论"],["空方研究员",38,70,"#ff2e6a","两轮辩论"],
-    ["研究主管",60,42,"#a46bff","裁决 · 出报告"],["投资经理",82,22,"#e8c26a","放行/半仓/否决"],["主席",82,62,"#a46bff","多方·反方·风险→综合"],["程序风控",60,88,"#ffb020","0.4% · 熔断"],["执行器",88,88,"#00ffa3","限价 · 不追"]];
-  const pos=Object.fromEntries(N.map(n=>[n[0],n]));
-  const E=[["行情分析员","多方研究员"],["行情分析员","空方研究员"],["基本面分析员","多方研究员"],["基本面分析员","空方研究员"],["多方研究员","研究主管"],["空方研究员","研究主管"],
-    ["研究主管","投资经理"],["投资经理","主席"],["投资经理","程序风控"],["主席","程序风控"],["程序风控","执行器"]];
-  const live=n=>n==="程序风控"?(wf.RISK||{}).status!=="idle":n==="执行器"?(wf.EXEC||{}).status==="ok":!!roles[n];
-  const lines=E.map(([a,b])=>{const A=pos[a],B=pos[b],on=live(a)&&live(b);return `<line x1="${A[1]}" y1="${A[2]}" x2="${B[1]}" y2="${B[2]}" stroke="${on?A[3]:"#1a3350"}" stroke-width="${on?1.6:1}" vector-effect="non-scaling-stroke" class="${on?"flow":""}" opacity="${on?.85:.6}"/>`}).join("");
-  const nodes=N.map(([n,x,y,c,d])=>{const r=roles[n],on=live(n);
-    const st=r?`${r.ok}/${r.calls} 次${r.calls>r.ok?' · <span class="down">失败 '+(r.calls-r.ok)+'</span>':""}`:esc(d);
-    return `<div class="nd" style="left:${x}%;top:${y}%;color:${on?c:"#5a6b82"}"><span style="display:block;margin:0 auto 3px;width:12px;height:12px;border-radius:50%;background:${on?c:"#1c2636"};box-shadow:${on?`0 0 12px ${c}`:"none"};position:relative">${on?`<span class="ping" style="position:absolute;inset:0;border-radius:50%;border:1px solid ${c}"></span>`:""}</span>${esc(n)}<small>${st}</small></div>`}).join("");
-  return `<div class="net"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${lines}</svg>${nodes}</div>
-    <div class="sub">亮起 = 过去 24 小时有这个角色的 AI 调用记录（或程序在跑）；数字是成功 / 总调用。</div>`;
+  const N=[["行情分析员",-1.0,-0.55,0.35,"#19e3ff","看价格与招式"],["基本面分析员",-1.0,0.45,-0.35,"#19e3ff","拆财报与公告"],
+    ["多方研究员",-0.45,-0.8,-0.25,"#00ffa3","两轮辩论"],["空方研究员",-0.45,0.8,0.25,"#ff2e6a","两轮辩论"],
+    ["研究主管",0.05,0,0,"#a46bff","裁决 · 出报告"],["投资经理",0.55,-0.6,0.3,"#e8c26a","放行/半仓/否决"],
+    ["主席",0.55,0.55,-0.3,"#a46bff","综合多方·反方·风险"],["程序风控",0.95,0.05,0.45,"#ffb020","0.4% · 熔断"],["执行器",1.25,0.1,-0.2,"#00ffa3","限价 · 不追"]];
+  const E=[[0,2],[0,3],[1,2],[1,3],[2,4],[3,4],[4,5],[5,6],[5,7],[6,7],[7,8]];
+  const live=n=>n==="程序风控"?!!AI().heartbeat&&(wf.RISK||{}).status!=="idle":n==="执行器"?(wf.EXEC||{}).status==="ok":!!roles[n];
+  const nodes=N.map(([name,x,y,z,c,d])=>{const r=roles[name];return {name,x,y,z,c,d,live:live(name),calls:r?r.calls:0,ok:r?r.ok:0}});
+  return {nodes,edges:E.map(([a,b])=>({a,b,live:nodes[a].live&&nodes[b].live}))};
+}
+function network(){
+  const m=netModel(), on=m.nodes.filter(n=>n.live).length, u=AI().usage||{};
+  const list=m.nodes.map(n=>`${esc(n.name)}${n.calls?`（${n.ok}/${n.calls}）`:""}`).join("、");
+  return `<div class="net3d"><canvas class="net3dc" role="img" aria-label="AI 团队网络：${list}"></canvas>
+    <div class="hud">在线角色 <b>${on}</b>/${m.nodes.length} · 24h 调用 <b>${esc(u.calls||0)}</b> · tokens <b>${Number(u.tokens||0).toLocaleString()}</b></div></div>
+    <div class="sub">亮起 = 过去 24 小时有这个角色的 AI 调用记录（或程序在跑）；光点 = 证据在角色之间流动，速度跟调用次数走。拖动可以转动视角。</div>`;
 }
 function marketCards(){
   const views=Object.fromEntries((((AI().research)||{}).markets||[]).map(v=>[v.market,v]));
@@ -395,12 +455,12 @@ function gateMatrix(market){
 function traceRows(market){
   let rows=(AI().verdicts||{}).recent||[]; if(market)rows=rows.filter(r=>r.market===market);
   if(!rows.length)return `<div class="empty">还没有决策记录</div>`;
-  return `<div class="trace">${rows.map(r=>{const v=VERD[r.verdict]||VERD.other;
+  return `<div class="trace">${rows.map((r,ix)=>{const v=VERD[r.verdict]||VERD.other;
     const ai=r.verdict==="veto"?["bad","AI 否决"]:r.verdict==="half"?["half","放行·缺反方减半"]:r.verdict==="fallback"?["half","AI 不可用·规则半仓"]:r.verdict==="pass"?["win","AI 放行"]:r.verdict==="rules"?["on","规则放行（AI 未参与）"]:r.mode==="shadow"?["off","影子不复核"]:["off","—"];
     const risk=r.verdict==="risk"?["bad","拒绝"]:r.verdict==="skip"?["off","跳过"]:["pass","half","fallback","rules","signal"].includes(r.verdict)?["win","进场前通过"]:["off","—"];
     const ex=["pass","half","fallback","rules","signal"].includes(r.verdict)?["on",r.mode==="shadow"?"影子记账":"进模拟盘队列"]:["off","不执行"];
     const why=String(r.reason||"").split("｜")[0];
-    return `<div class="tr"><div class="hd" style="border-left-color:${v[2]}"><b>${esc(r.symbol)} <span class="${r.side==1?"up":"down"}">${r.side==1?"多":"空"}</span></b><small>${hm(r.ts)} · ${esc(MZ[r.market]||r.market)}</small></div>
+    return `<div class="tr" style="--i:${ix}"><div class="hd" style="border-left-color:${v[2]}"><b>${esc(r.symbol)} <span class="${r.side==1?"up":"down"}">${r.side==1?"多":"空"}</span></b><small>${hm(r.ts)} · ${esc(MZ[r.market]||r.market)}</small></div>
       <div class="st on"><small>① 信号 · ${esc(r.team)}</small><span>${esc(r.setup)}</span></div>
       <div class="st ${ai[0]}" title="${esc(r.reason)}"><small>② 投资经理</small><span>${esc(ai[1])}${why&&r.verdict!=="risk"&&r.verdict!=="skip"?" · "+esc(why):""}</span></div>
       <div class="st ${risk[0]}" title="${esc(r.reason)}"><small>③ 风控</small><span>${esc(risk[1])}${(r.verdict==="risk"||r.verdict==="skip")&&r.reason?" · "+esc(r.reason):""}</span></div>
@@ -659,6 +719,209 @@ async function querySim(){
 }
 
 
+/* ===================== FX engine: 3D space, 3D team network, data conveyor ===================== */
+const FX=(()=>{
+  let level=fxLevel, raf=0, last=0, warp=0, model=null, wfStat=[];
+  let rotY=0.6, rotX=-0.22, drag=null, autoSpin=true;
+  const PH=()=>document.body.classList.contains("biz");
+  const dpr=()=>Math.min(window.devicePixelRatio||1, level==="hi"?1.75:1.15);
+  function fit(cv){
+    const r=dpr(), w=cv.clientWidth, h=cv.clientHeight;
+    if(!w||!h)return null;
+    const W=Math.round(w*r), H=Math.round(h*r);
+    if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}
+    const g=cv.getContext("2d");g.setTransform(r,0,0,r,0,0);return [g,w,h];
+  }
+  /* ---------- background: warp tunnel of data + perspective grid floor ---------- */
+  const space=document.getElementById("space");
+  const GLY="01$¥€₿▲▼◆".split("");
+  let stars=[];
+  const newStar=far=>({x:Math.random()*2-1,y:Math.random()*2-1,z:far?1:Math.random()*.95+.05,
+    c:Math.random()<.18?"#a46bff":Math.random()<.35?"#00ffa3":"#19e3ff",g:Math.random()<.07?GLY[Math.random()*GLY.length|0]:null});
+  function seed(){const n=level==="hi"?(innerWidth<760?180:380):120;stars=Array.from({length:n},()=>newStar(false))}
+  function drawSpace(t,dt){
+    if(level==="off"||PH()){return}
+    const f=fit(space);if(!f)return;const [g,w,h]=f;
+    g.clearRect(0,0,w,h);
+    const cx=w/2, cy=h*.42, sp=(0.00011+warp*0.0016)*dt;
+    // horizon glow
+    const hz=h*.66, grd=g.createLinearGradient(0,hz-140,0,hz+40);
+    grd.addColorStop(0,"rgba(25,227,255,0)");grd.addColorStop(.75,"rgba(164,107,255,.07)");grd.addColorStop(1,"rgba(25,227,255,0)");
+    g.fillStyle=grd;g.fillRect(0,hz-140,w,180);
+    // grid floor rushing toward the viewer
+    g.lineWidth=1;
+    const off=(t*0.00012*(1+warp*6))%1;
+    for(let i=0;i<14;i++){
+      const z=(i+1-off)/14, y=hz+(h-hz)*Math.pow(1-z,2.2);
+      g.strokeStyle=`rgba(25,227,255,${0.05+0.16*(1-z)})`;g.beginPath();g.moveTo(0,y);g.lineTo(w,y);g.stroke();
+    }
+    for(let i=-12;i<=12;i++){
+      g.strokeStyle=`rgba(164,107,255,${0.05+0.06*(1-Math.abs(i)/12)})`;
+      g.beginPath();g.moveTo(cx+i*w*.012,hz);g.lineTo(cx+i*w*.16,h);g.stroke();
+    }
+    // stars / data bits
+    for(const s of stars){
+      const pz=s.z;s.z-=sp*(0.6+warp*2);
+      if(s.z<=0.03){Object.assign(s,newStar(true));continue}
+      const k=Math.min(w,h)*.55, x=cx+s.x/s.z*k, y=cy+s.y/s.z*k, px=cx+s.x/pz*k, py=cy+s.y/pz*k;
+      if(x<-20||x>w+20||y<-20||y>h+20){Object.assign(s,newStar(true));continue}
+      const a=Math.min(1,(1-s.z)*1.3);
+      if(s.g&&s.z<.5){g.fillStyle=s.c;g.globalAlpha=a*.8;g.font=`${Math.round(8+(1-s.z)*14)}px ui-monospace,monospace`;g.fillText(s.g,x,y);g.globalAlpha=1;continue}
+      g.strokeStyle=s.c;g.globalAlpha=a*.85;g.lineWidth=Math.max(.6,(1-s.z)*2.2);
+      g.beginPath();g.moveTo(px,py);g.lineTo(x,y);g.stroke();g.globalAlpha=1;
+    }
+    warp*=Math.pow(0.9985,dt);
+  }
+  /* ---------- 3D AI team network ---------- */
+  const packets=new Map(); // edge index -> [{t,spd}]
+  let sphere=null;
+  function shell(){if(sphere)return sphere;sphere=[];const n=110;for(let i=0;i<n;i++){const y=1-2*(i+.5)/n,r=Math.sqrt(1-y*y),a=i*2.39996;sphere.push([Math.cos(a)*r*1.75,y*1.25,Math.sin(a)*r*1.75])}return sphere}
+  function proj(p,w,h){
+    const [x0,y0,z0]=p, cy=Math.cos(rotY), sy=Math.sin(rotY), cx=Math.cos(rotX), sx=Math.sin(rotX);
+    const x1=x0*cy-z0*sy, z1=x0*sy+z0*cy, y1=y0*cx-z1*sx, z2=y0*sx+z1*cx;
+    const S=Math.min(w*.36,h*.5), d=3.2, k=d/(d+z2);
+    return {x:w/2+x1*S*k, y:h/2+y1*S*k, k, z:z2};
+  }
+  function drawNet(cv,t,dt){
+    const f=fit(cv);if(!f||!model)return;const [g,w,h]=f, biz=PH(), glow=!biz&&level!=="off";
+    g.clearRect(0,0,w,h);
+    const pos=model.nodes.map(n=>[n.x-.12,n.y,n.z]);
+    // lattice shell
+    g.fillStyle=biz?"rgba(255,255,255,.18)":"rgba(25,227,255,.35)";
+    for(const p of shell()){const q=proj(p,w,h);g.globalAlpha=Math.max(.05,Math.min(.6,(1.6-q.z)/3));g.fillRect(q.x,q.y,1.3*q.k,1.3*q.k)}
+    g.globalAlpha=1;
+    // orbit ring around the research head
+    const head=pos[4];g.strokeStyle=biz?"rgba(255,255,255,.25)":"rgba(164,107,255,.55)";g.lineWidth=1;g.beginPath();
+    for(let i=0;i<=48;i++){const a=i/48*Math.PI*2+t*.0004;const q=proj([head[0]+Math.cos(a)*.32,head[1]+Math.sin(a)*.08,head[2]+Math.sin(a)*.32],w,h);i?g.lineTo(q.x,q.y):g.moveTo(q.x,q.y)}
+    g.stroke();
+    const P=pos.map(p=>proj(p,w,h));
+    // edges
+    model.edges.forEach((e,i)=>{
+      const A=P[e.a],B=P[e.b],ca=model.nodes[e.a].c;
+      g.strokeStyle=e.live?ca:(biz?"#333":"#1a3350");g.globalAlpha=e.live?.55:.5;g.lineWidth=e.live?1.4*(A.k+B.k)/2:1;
+      if(glow&&e.live){g.shadowColor=ca;g.shadowBlur=8}
+      g.beginPath();g.moveTo(A.x,A.y);g.lineTo(B.x,B.y);g.stroke();g.shadowBlur=0;g.globalAlpha=1;
+      // packets: comets with tails, rate grows with calls
+      if(!e.live)return;
+      let L=packets.get(i);if(!L){L=[];packets.set(i,L)}
+      const busy=model.nodes[e.a].calls+model.nodes[e.b].calls;
+      const rate=(0.0006+Math.log1p(busy)*0.0005)*(1+warp*4)*(level==="lo"?.6:1);
+      if(level!=="off"&&Math.random()<rate*dt&&L.length<6)L.push({t:0,spd:0.00035+Math.random()*0.00035});
+      for(const p of L){p.t+=p.spd*dt*(1+warp*3)}
+      while(L.length&&L[0].t>=1)L.shift();
+      for(const p of L){
+        for(let k=0;k<7;k++){const tt=p.t-k*0.022;if(tt<0)break;
+          const x=A.x+(B.x-A.x)*tt,y=A.y+(B.y-A.y)*tt;
+          g.globalAlpha=(1-k/7)*.95;g.fillStyle=k?ca:"#fff";const r=(k?2.2:2.8)*(A.k+B.k)/2*(1-k/9);
+          g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+        g.globalAlpha=1;
+      }
+    });
+    // nodes, far first
+    const order=model.nodes.map((n,i)=>i).sort((a,b)=>P[b].z-P[a].z);
+    for(const i of order){
+      const n=model.nodes[i],q=P[i],r=(n.live?9:6)*q.k, col=n.live?n.c:(biz?"#555":"#2a3a52");
+      if(n.live&&level!=="off"){const ph=(t*.0012+i*.7)%1;g.strokeStyle=n.c;g.globalAlpha=(1-ph)*.7;g.lineWidth=1.2;g.beginPath();g.arc(q.x,q.y,r+ph*18*q.k,0,7);g.stroke();g.globalAlpha=1}
+      const gr=g.createRadialGradient(q.x-r*.35,q.y-r*.35,r*.1,q.x,q.y,r);
+      gr.addColorStop(0,"#fff");gr.addColorStop(.35,col);gr.addColorStop(1,biz?"#111":"#04060c");
+      if(glow&&n.live){g.shadowColor=n.c;g.shadowBlur=18}
+      g.fillStyle=gr;g.beginPath();g.arc(q.x,q.y,r,0,7);g.fill();g.shadowBlur=0;
+      g.textAlign="center";g.font=`700 ${Math.round(11*Math.min(1.15,q.k))}px system-ui,sans-serif`;
+      g.fillStyle=n.live?(biz?"#fff":n.c):"#5a6b82";g.fillText(n.name,q.x,q.y-r-6);
+      g.font=`${Math.round(9.5*Math.min(1.1,q.k))}px ui-monospace,monospace`;g.fillStyle=biz?"#999":"#7d8ea8";
+      g.fillText(n.calls?`${n.ok}/${n.calls} 次${n.calls>n.ok?" ✕"+(n.calls-n.ok):""}`:n.d,q.x,q.y+r+12);
+    }
+    g.textAlign="start";
+    if(autoSpin&&!drag&&level!=="off")rotY+=0.00012*dt;
+  }
+  /* ---------- workflow conveyor: packets run through the 8 stages ---------- */
+  const conv=[];
+  function drawConv(cv,t,dt){
+    const f=fit(cv);if(!f)return;const [g,w,h]=f, biz=PH();
+    g.clearRect(0,0,w,h);
+    const n=8, xs=[...Array(n)].map((_,i)=>w*(i+.5)/n), y=h/2;
+    const col={ok:"#00ffa3",bad:"#ff2e6a",idle:"#2a3a52"};
+    // track, plus the return arc from review back to intel
+    g.strokeStyle=biz?"#333":"#19e3ff44";g.lineWidth=2;g.beginPath();g.moveTo(xs[0],y);g.lineTo(xs[n-1],y);g.stroke();
+    g.setLineDash([3,5]);g.strokeStyle=biz?"#444":"#ffb02055";g.lineWidth=1;g.beginPath();
+    g.moveTo(xs[n-1],y);g.bezierCurveTo(xs[n-1]+40,y-34,xs[0]-40,y-34,xs[0],y);g.stroke();g.setLineDash([]);
+    if(level!=="off"&&Math.random()<(0.002+warp*0.02)*dt&&conv.length<26)conv.push({u:0,v:0.00012+Math.random()*0.00008,h:Math.random()<.5?"#19e3ff":"#a46bff"});
+    for(const p of conv)p.u+=p.v*dt*(1+warp*3);
+    while(conv.length&&conv[0].u>=1)conv.shift();
+    for(const p of conv){
+      const x=xs[0]+(xs[n-1]-xs[0])*p.u, si=Math.min(n-1,Math.round(p.u*(n-1))), st=wfStat[si]||"idle";
+      const c=st==="idle"?"#3b4a60":p.h;
+      for(let k=0;k<9;k++){g.globalAlpha=(1-k/9)*(st==="idle"?.5:.95);g.fillStyle=k?c:"#fff";g.fillRect(x-k*5,y-1.5,3,3)}
+    }
+    g.globalAlpha=1;
+    xs.forEach((x,i)=>{const st=wfStat[i]||"idle",c=col[st];
+      const pul=st==="ok"&&level!=="off"?(Math.sin(t*.004+i)+1)/2:0;
+      if(!biz&&st!=="idle"){g.shadowColor=c;g.shadowBlur=10+pul*12}
+      g.fillStyle="#05080f";g.strokeStyle=c;g.lineWidth=2;g.beginPath();g.arc(x,y,9+pul*2,0,7);g.fill();g.stroke();g.shadowBlur=0;
+      g.fillStyle=c;g.font="700 10px ui-monospace,monospace";g.textAlign="center";g.fillText(String(i+1).padStart(2,"0"),x,y+3.5);
+    });
+    g.textAlign="start";
+  }
+  /* ---------- loop ---------- */
+  function frame(t){
+    raf=0;
+    if(document.hidden)return;
+    const dt=Math.min(64,last?t-last:16);
+    if(level==="lo"&&last&&t-last<32){raf=requestAnimationFrame(frame);return}
+    last=t;
+    drawSpace(t,dt);
+    document.querySelectorAll("canvas.net3dc").forEach(cv=>drawNet(cv,t,dt));
+    document.querySelectorAll("canvas.wfline").forEach(cv=>drawConv(cv,t,dt));
+    if(level!=="off")raf=requestAnimationFrame(frame);
+  }
+  function kick(){if(!raf){last=0;raf=requestAnimationFrame(frame)}}
+  /* ---------- panel tilt + holo light (desktop, high only) ---------- */
+  const fine=(()=>{try{return matchMedia("(pointer:fine)").matches}catch(e){return false}})();
+  let tilted=null;
+  document.addEventListener("mousemove",e=>{
+    if(level!=="hi"||!fine||PH())return;
+    const p=e.target.closest&&e.target.closest(".p");
+    if(tilted&&tilted!==p){tilted.style.transform="";tilted=null}
+    if(!p)return;
+    const r=p.getBoundingClientRect(), mx=(e.clientX-r.left)/r.width, my=(e.clientY-r.top)/r.height;
+    const big=r.width>700?0.35:1;
+    p.style.transform=`perspective(1100px) rotateX(${((.5-my)*5*big).toFixed(2)}deg) rotateY(${((mx-.5)*6*big).toFixed(2)}deg) translateZ(0)`;
+    p.style.setProperty("--mx",(mx*100).toFixed(1)+"%");p.style.setProperty("--my",(my*100).toFixed(1)+"%");tilted=p;
+  },{passive:true});
+  document.addEventListener("mouseleave",()=>{if(tilted){tilted.style.transform="";tilted=null}});
+  /* drag to turn the network */
+  document.addEventListener("pointerdown",e=>{if(e.target.classList&&e.target.classList.contains("net3dc")){drag={x:e.clientX,y:e.clientY,ry:rotY,rx:rotX};autoSpin=false;e.target.setPointerCapture&&e.target.setPointerCapture(e.pointerId)}});
+  document.addEventListener("pointermove",e=>{if(!drag)return;rotY=drag.ry+(e.clientX-drag.x)*.008;rotX=Math.max(-1,Math.min(1,drag.rx+(e.clientY-drag.y)*.006));if(level==="off")kick()});
+  document.addEventListener("pointerup",()=>{if(drag){drag=null;setTimeout(()=>autoSpin=true,4000)}});
+  /* ---------- count-up for the big numbers ---------- */
+  const shown=new Map();
+  function countUp(){
+    document.querySelectorAll(".huge").forEach((el,i)=>{
+      const txt=el.textContent, m=txt.match(/-?[\d,]+(\.\d+)?/);if(!m)return;
+      const to=Number(m[0].replace(/,/g,"")), key=i+"|"+(el.closest("[data-desk],.wallet,.p")||{}).className;
+      const from=shown.has(key)?shown.get(key):to*0.6;shown.set(key,to);
+      if(level==="off"||from===to||!isFinite(to))return;
+      const dec=(m[1]||"").length?m[1].length-1:0, pre=txt.slice(0,m.index), post=txt.slice(m.index+m[0].length), t0=performance.now();
+      const step=now=>{const k=Math.min(1,(now-t0)/900),e=1-Math.pow(1-k,3),v=from+(to-from)*e;
+        el.textContent=pre+v.toLocaleString("zh-CN",{minimumFractionDigits:dec,maximumFractionDigits:dec})+post;if(k<1)requestAnimationFrame(step)};
+      requestAnimationFrame(step);
+    });
+  }
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)kick()});
+  window.addEventListener("resize",()=>{seed();kick()});
+  seed();
+  return {
+    level(lv){level=lv;seed();if(lv==="off"){if(raf)cancelAnimationFrame(raf);raf=0;
+      const f=fit(space);if(f)f[0].clearRect(0,0,f[1],f[2]);document.querySelectorAll(".p").forEach(p=>p.style.transform="")}
+      last=0;if(lv==="off"){requestAnimationFrame(t=>{document.querySelectorAll("canvas.net3dc").forEach(cv=>drawNet(cv,t,16));document.querySelectorAll("canvas.wfline").forEach(cv=>drawConv(cv,t,16))})}else kick()},
+    after(){model=netModel();wfStat=(AI().workflows||[]).map(s=>s.status);countUp();
+      if(level==="off")requestAnimationFrame(t=>{document.querySelectorAll("canvas.net3dc").forEach(cv=>drawNet(cv,t,16));document.querySelectorAll("canvas.wfline").forEach(cv=>drawConv(cv,t,16))});else kick()},
+    burst(){if(level==="off")return;warp=Math.min(1.5,warp+1);for(let i=0;i<8;i++)conv.push({u:-i*0.03,v:0.00028,h:"#00ffa3"});conv.sort((a,b)=>a.u-b.u);
+      const fl=document.getElementById("flash");if(fl){fl.classList.add("on");setTimeout(()=>fl.classList.remove("on"),1800)}kick()}
+  };
+})();
+window.FX=FX;
+
 function render(){
   if(!snap)return;
   nav();header();ticker();
@@ -668,6 +931,7 @@ function render(){
   const ga=$("#go_ai");if(ga)ga.onclick=e=>{e.preventDefault();go(AI_TAB)};
   wireSim();
   draw();
+  FX.after();
 }
 function line(cv,pts,opt={}){
   const css=getComputedStyle(document.body);
@@ -709,7 +973,8 @@ async function load(){
   try{
     const r=await fetch("/api/snapshot",{cache:"no-store"});const body=await r.text();
     let changed=false;
-    if(body!==lastBody){lastBody=body;snap=JSON.parse(body);changed=true;
+    if(body!==lastBody){const prevTop=snap&&((snap.ai||{}).log||[])[0];lastBody=body;snap=JSON.parse(body);changed=true;
+      const top=((snap.ai||{}).log||[])[0];if(prevTop&&top&&(top.ts!==prevTop.ts||top.text!==prevTop.text))setTimeout(()=>FX.burst(),50);
       $("#mode").textContent=snap.mode;$("#demo").hidden=!snap.demo}
     try{
       const s=await fetch("/api/saxo",{cache:"no-store"});
