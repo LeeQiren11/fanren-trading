@@ -55,3 +55,33 @@ def test_server_refuses_public_bind():
     import pytest
     with pytest.raises(SystemExit):
         serve(Store(), host="0.0.0.0")
+
+
+def test_read_only_trace_routes():
+    store = Store()
+    decision = store.log_decision(NOW, "futures_cn", "team", "setup", "au2702", 1, "entry", "shadow", "")
+    srv = serve(store, port=0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_port}/api/"
+    try:
+        def get(path):
+            with urllib.request.urlopen(base + path) as response:
+                return json.load(response)
+        trace = get(f"decisions/{decision}")
+        assert trace["decision"]["id"] == decision and trace["fills"] == []
+        assert get("reconciliation") == []
+        assert get("health/markets")["futures_cn"]["preflight"] is None
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_global_pause_and_end_of_day_mismatch_visible_to_operator():
+    from fanren.desk.queries import reconciliations
+    store = Store()
+    store.put("operator_pause:global", dict(actor="oncall", reason="账差"))
+    store.put("day_statement:futures_cn:paper:desk:2026-12-09", dict(market="futures_cn", matched=False))
+    snap = snapshot.build(store, NOW)
+    cn = next(m for d in snap["desks"] for m in d["markets"] if m["id"]=="futures_cn")
+    assert cn["health"]["pause"] == {"actor":"oncall","reason":"账差"}
+    assert reconciliations(store) == [dict(kind="daily",market="futures_cn",matched=False)]

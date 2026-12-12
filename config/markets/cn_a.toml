@@ -1,4 +1,5 @@
 # A 股市场插件配置。交易所或券商调整规则时只改这里。上线前按当时公告核对一次。
+settlement_days = 1
 market_id = "cn_a"
 name = "A 股"
 timezone = "Asia/Shanghai"

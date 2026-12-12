@@ -1,4 +1,5 @@
 # 美股插件配置（模拟口径，SEC 费率每年会调，上线前核对）
+settlement_days = 1
 market_id = "us"
 name = "美股"
 timezone = "America/New_York"

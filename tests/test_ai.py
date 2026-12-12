@@ -46,7 +46,7 @@ def test_settings_merge_keeps_key_and_is_private(tmp_path: Path):
 
 def test_review_approve_with_bear_case_full_size():
     store = Store()
-    op = FakeOpener('```json\n{"approve": true, "size": 1, "thesis": "突破", "bear_case": "美元走强", "confidence": 0.6}\n```')
+    op = FakeOpener('```json\n{"approve": true, "size": 1, "thesis": "突破", "bear_case": "美元走强", "invalidation": "跌回 610 下方", "invalid_price": 610, "horizon_h": 24, "confidence": 0.6}\n```')
     rv = make_reviewer(store, "futures_cn", ai.AIClient(store, dict(SET), opener=op))
     ok, note, size = rv(PROP)
     assert ok and size == 1.0 and "美元走强" in note
@@ -103,3 +103,22 @@ def test_settings_page_save_and_origin(tmp_path: Path, monkeypatch):
                                    headers={"Origin": "https://evil.example"}))
     finally:
         srv.shutdown()
+
+
+@pytest.mark.parametrize("approve,size", [("false", 1), (True, 2), (True, True)])
+def test_invalid_manager_response_cannot_authorize(approve, size):
+    store = Store()
+    answer = json.dumps(dict(approve=approve, size=size, bear_case="risk", invalidation="level"))
+    review = make_reviewer(store, "futures_cn", ai.AIClient(store, dict(SET), opener=FakeOpener(answer)))
+    assert review(PROP)[0] is False
+    assert not store.db.execute("SELECT id FROM theses").fetchall()
+
+
+def test_required_manager_missing_or_timed_out_denies():
+    store = Store()
+    absent = make_reviewer(store, "futures_cn", ai.AIClient(store, {}), policy="required")
+    assert absent(PROP)[0] is False
+    client = ai.AIClient(store, dict(SET), opener=FakeOpener(TimeoutError()))
+    assert not make_reviewer(store, "futures_cn", client, policy="required")(PROP)[0]
+    assert make_reviewer(store, "futures_cn", client, policy="rules")(PROP)[2] == 1
+    assert client.calls_today() == 1

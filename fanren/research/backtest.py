@@ -50,6 +50,8 @@ class Costs:
     alloc: Decimal = Decimal("0.10")    # notional per position as a share of equity
     capital: Decimal = Decimal(1_000_000)   # futures gates use a large book so one contract is a small step
 
+    pending_bars: int = 2
+
 
 @dataclass
 class Trade:
@@ -61,6 +63,7 @@ class Trade:
     pnl: Decimal = Decimal(0)
     reason: str = ""
     side: int = 1
+    fees: Decimal = Decimal(0)
 
     @property
     def ret(self) -> Optional[float]:
@@ -119,7 +122,7 @@ def run_backtest(plugin: MarketPlugin, inst: Instrument, bars: Sequence, sig: Si
     acct = Account(plugin, costs.capital if capital is None else capital)
     res = Result()
     start = max(start, sig.warmup, 1)
-    pending_entry: Optional[tuple[Entry, Decimal]] = None
+    pending_entry: Optional[tuple[Entry, Decimal, int]] = None
     pending_exit = False
     stop: Optional[Decimal] = None
     take: Optional[Decimal] = None
@@ -130,7 +133,8 @@ def run_backtest(plugin: MarketPlugin, inst: Instrument, bars: Sequence, sig: Si
         acct.apply(fill)
         if open_trade:
             open_trade.exit_day, open_trade.exit_px, open_trade.reason = day, fill.price, reason
-            open_trade.pnl = (fill.price - open_trade.entry_px) * fill.qty * inst.multiplier * open_trade.side
+            open_trade.fees += fill.fees.total
+            open_trade.pnl = (fill.price - open_trade.entry_px) * fill.qty * inst.multiplier * open_trade.side - open_trade.fees
             open_trade = None
         stop = take = None
 
@@ -141,7 +145,7 @@ def run_backtest(plugin: MarketPlugin, inst: Instrument, bars: Sequence, sig: Si
         held = abs(pos.qty)
         out_side = "sell" if pos.qty > 0 else "buy"
 
-        if held and pending_exit:
+        if held and pending_exit and mb.volume >= held:
             r = match_bar(plugin, Order(inst, out_side, held), mb, sellable=pos.sellable)
             if isinstance(r, Fill):
                 close_trade(_stressed(plugin, r, costs.mult), b.day, "exit")
@@ -149,10 +153,11 @@ def run_backtest(plugin: MarketPlugin, inst: Instrument, bars: Sequence, sig: Si
 
         pos = acct.position(inst)
         if pending_entry and pos.qty == 0:
-            entry, sig_close = pending_entry
+            entry, sig_close, attempts_left = pending_entry
+            pending_entry = (entry, sig_close, attempts_left-1) if attempts_left > 1 else None
             limit = round_price(sig_close * (1 + costs.chase * entry.side), inst.tick)
             eq = acct.equity({inst.symbol: d(b.open)})
-            qty = int(eq * costs.alloc / (limit * inst.multiplier))
+            qty = min(mb.volume, int(eq * costs.alloc / (limit * inst.multiplier)))
             r = match_bar(plugin, Order(inst, "buy" if entry.side == 1 else "sell", qty, limit), mb)
             if isinstance(r, Fill):
                 f = _stressed(plugin, r, costs.mult)
@@ -164,9 +169,9 @@ def run_backtest(plugin: MarketPlugin, inst: Instrument, bars: Sequence, sig: Si
                         ok = False
                 if ok:
                     stop, take = entry.stop, entry.take
-                    open_trade = Trade(b.day, None, f.price, None, f.qty, side=entry.side)
+                    pending_entry = None
+                    open_trade = Trade(b.day, None, f.price, None, f.qty, side=entry.side, fees=f.fees.total)
                     res.trades.append(open_trade)
-        pending_entry = None
 
         pos = acct.position(inst)
         if pos.qty and stop is not None:
@@ -176,7 +181,7 @@ def run_backtest(plugin: MarketPlugin, inst: Instrument, bars: Sequence, sig: Si
             hit_stop = mb.low <= stop if long_ else mb.high >= stop
             hit_take = take is not None and (mb.high >= take if long_ else mb.low <= take)
             side = "sell" if long_ else "buy"
-            if (hit_stop or hit_take) and (pos.sellable < abs(pos.qty) and not plugin.can_short(inst) or locked):
+            if (hit_stop or hit_take) and (pos.sellable < abs(pos.qty) and not plugin.can_short(inst) or locked or mb.volume < abs(pos.qty)):
                 pending_exit = True                       # T+1 or locked limit: try again next open
             elif hit_stop:
                 px = min(mb.open, stop) if long_ else max(mb.open, stop)
@@ -192,8 +197,8 @@ def run_backtest(plugin: MarketPlugin, inst: Instrument, bars: Sequence, sig: Si
         pos = acct.position(inst)
         if pos.qty and sig.exits[i]:
             pending_exit = True
-        if pos.qty == 0 and sig.entries[i] is not None:
-            pending_entry = (sig.entries[i], d(b.close))
+        if pos.qty == 0 and pending_entry is None and sig.entries[i] is not None:
+            pending_entry = (sig.entries[i], d(b.close), costs.pending_bars)
 
         res.equity.append((b.day, acct.end_of_day(b.day, {inst.symbol: d(b.close)})))
     return res

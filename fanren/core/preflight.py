@@ -31,7 +31,8 @@ class PreflightReport:
 
     @property
     def passed(self) -> bool:
-        return all(r.passed for r in self.results if r.required)
+        required = [r for r in self.results if r.required]
+        return bool(required) and all(r.passed for r in required)
 
     @property
     def failed(self) -> list[CheckResult]:

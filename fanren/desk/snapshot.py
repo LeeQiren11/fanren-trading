@@ -5,6 +5,7 @@ import json
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
+from ..ai import thesis as ledger
 from ..markets import DESKS, load_market
 from ..research.book import Book
 from ..store import Store
@@ -59,15 +60,21 @@ def _futures(store: Store, mid: str) -> dict:
         "positions": [m for m in metas if m.get("mode") == "paper"],
         "shadow_positions": len([m for m in metas if m.get("mode") == "shadow"]),
         "mains": rolls, "cycle": {k: cyc.get(k) for k in ("at", "status", "detail")},
+        "orders": store.get(f"pending:{mid}", []),
+        "net_positions": eq_now.get("positions", {}),
         "pending": len(store.get(f"pending:{mid}", [])),
         "decisions": [dict(zip(("ts", "team", "setup", "symbol", "side", "action", "mode", "reason"), r)) for r in dec],
         "shadow_board": sorted(board, key=lambda x: -x["pnl"])[:10],
         "gold_silver": ratio,
+        "theses": ledger.board(store, mid),
+        "thesis_score": ledger.scorecard(store, mid),
     }
 
 
 def build(store: Store, now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
+    from .queries import market_health
+    health = market_health(store, now)
     book = Book(store)
     desks = []
     totals: dict[str, list[float]] = {}   # currency -> [now, prev]; never add CNY to USD
@@ -93,6 +100,9 @@ def build(store: Store, now: datetime | None = None) -> dict:
                 "open": p.is_open(now), "trading_day": p.is_trading_day(local.date()),
                 "local_time": local.strftime("%m-%d %H:%M"), "tz": p.cfg["timezone"],
                 "equity": last, "day_change": None if last is None or prev is None else last / prev - 1,
+                "health": health[mid],
+                "feed_health": store.get(f"feed_health:{mid}"),
+                "protection_gaps": store.get(f"protection_gaps:{mid}"),
                 "curve": eq,
                 "jobs": _jobs(store, mid, local.date().isoformat()),
                 "preflight": None if pre is None else {"ok": pre[0] == "ok", "detail": pre[1]},

@@ -91,8 +91,6 @@ class AIClient:
         if not self.configured:
             raise AIError("AI 未配置")
         limit = int(self.settings.get("ai_daily_calls", 60))
-        if self.calls_today() >= limit:
-            raise AIError(f"今日 AI 调用已到上限 {limit}")
         url = self.settings["ai_base_url"].rstrip("/")
         if not url.endswith("/chat/completions"):
             url += "/chat/completions"
@@ -101,6 +99,12 @@ class AIClient:
         req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json",
                                                               "Authorization": "Bearer " + self.settings["ai_key"]})
         now = datetime.now(timezone.utc)
+        with self.store.tx() as db:
+            if db.execute("SELECT count(*) FROM ai_calls WHERE day=?", (now.date().isoformat(),)).fetchone()[0] >= limit:
+                raise AIError(f"今日 AI 调用已到上限 {limit}")
+            call_id = db.execute("INSERT INTO ai_calls(ts,day,market,role,model,ok,detail) VALUES(?,?,?,?,?,0,?)",
+                                 (now.isoformat(timespec="seconds"), now.date().isoformat(), market, role,
+                                  self.settings["ai_model"], "等待回执")).lastrowid
         ok, tokens, detail = False, None, ""
         try:
             opener = self.opener or urllib.request.build_opener()
@@ -121,9 +125,8 @@ class AIClient:
             detail = f"回答格式不对 {type(e).__name__}"
             raise AIError(detail) from e
         finally:
-            self.store.db.execute("INSERT INTO ai_calls(ts,day,market,role,model,ok,tokens,detail) VALUES(?,?,?,?,?,?,?,?)",
-                                  (now.isoformat(timespec="seconds"), now.date().isoformat(), market, role,
-                                   self.settings.get("ai_model", ""), int(ok), tokens, detail))
+            self.store.db.execute("UPDATE ai_calls SET ok=?,tokens=?,detail=? WHERE id=?",
+                                  (int(ok), tokens, detail, call_id))
 
 
 def parse_json(text: str) -> dict:

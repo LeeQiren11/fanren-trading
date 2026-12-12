@@ -44,11 +44,59 @@ CREATE TABLE IF NOT EXISTS ibars (
   volume INTEGER NOT NULL, oi INTEGER, trading_day TEXT, n INTEGER NOT NULL DEFAULT 1,
   source TEXT NOT NULL, PRIMARY KEY (market, symbol, period, ts)
 );
+
+CREATE TABLE IF NOT EXISTS theses(
+  id INTEGER PRIMARY KEY, market TEXT, product TEXT, symbol TEXT, side INTEGER, setup TEXT,
+  opened TEXT, claim TEXT, bear_case TEXT, invalidation TEXT, invalid_price TEXT, proof_by TEXT,
+  status TEXT DEFAULT 'open', closed TEXT, outcome TEXT);
+CREATE TABLE IF NOT EXISTS thesis_rows(
+  id INTEGER PRIMARY KEY, thesis_id INTEGER, ts TEXT, signal TEXT, fact TEXT, source TEXT);
+CREATE INDEX IF NOT EXISTS theses_open ON theses(market, status);
+
 CREATE TABLE IF NOT EXISTS decisions (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, market TEXT NOT NULL, team TEXT NOT NULL,
   setup TEXT NOT NULL, symbol TEXT NOT NULL, side INTEGER NOT NULL, action TEXT NOT NULL,
   mode TEXT NOT NULL, reason TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS decision_fills (
+  fill_id INTEGER PRIMARY KEY REFERENCES fills(id), decision_id INTEGER NOT NULL REFERENCES decisions(id)
+);
+CREATE INDEX IF NOT EXISTS by_trade_decision ON decision_fills(decision_id);
+CREATE TABLE IF NOT EXISTS trade_reconciliation(id INTEGER PRIMARY KEY, decision_id INTEGER NOT NULL, trading_day TEXT NOT NULL, source TEXT NOT NULL, expected TEXT NOT NULL, actual TEXT NOT NULL, matched INTEGER NOT NULL, UNIQUE(decision_id,trading_day,source,expected,actual));
+CREATE TABLE IF NOT EXISTS gateway_orders (
+  venue TEXT NOT NULL, account TEXT NOT NULL, client TEXT NOT NULL, symbol TEXT NOT NULL,
+  side TEXT NOT NULL, qty INTEGER NOT NULL, status TEXT NOT NULL, broker TEXT, last_report TEXT,
+  filled INTEGER NOT NULL DEFAULT 0, cancelled INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(venue,account,client), UNIQUE(venue,account,broker)
+);
+CREATE TABLE IF NOT EXISTS gateway_fills (
+  venue TEXT NOT NULL, account TEXT NOT NULL, execution_id TEXT NOT NULL, client TEXT NOT NULL,
+  qty INTEGER NOT NULL, price TEXT NOT NULL, fee TEXT NOT NULL, PRIMARY KEY(venue,account,execution_id)
+);
+CREATE TABLE IF NOT EXISTS shadow_sessions (
+  market TEXT NOT NULL, trial INTEGER NOT NULL, fingerprint TEXT NOT NULL, day TEXT NOT NULL,
+  observed_at TEXT NOT NULL, PRIMARY KEY(market,trial,fingerprint,day)
+);
+CREATE TABLE IF NOT EXISTS council_requests (
+ fingerprint TEXT PRIMARY KEY, decision_id INTEGER NOT NULL, packet TEXT NOT NULL,
+ cutoff TEXT NOT NULL, deadline TEXT NOT NULL, prompt_version TEXT NOT NULL, lease TEXT, completed TEXT
+);
+CREATE TABLE IF NOT EXISTS council_opinions (
+ fingerprint TEXT NOT NULL, role TEXT NOT NULL, model TEXT NOT NULL, prompt_version TEXT NOT NULL,
+ received TEXT NOT NULL, status TEXT NOT NULL, answer TEXT, PRIMARY KEY(fingerprint,role)
+);
+CREATE TABLE IF NOT EXISTS alerts (
+ id INTEGER PRIMARY KEY, kind TEXT NOT NULL, reason TEXT NOT NULL, opened TEXT NOT NULL, delivered TEXT, resolved TEXT
+);
+CREATE TABLE IF NOT EXISTS alert_deliveries (
+ id INTEGER PRIMARY KEY, alert_id INTEGER NOT NULL, channel TEXT NOT NULL,
+ attempted TEXT NOT NULL, outcome TEXT NOT NULL, detail TEXT NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX IF NOT EXISTS open_alert_kind ON alerts(kind) WHERE resolved IS NULL;
+CREATE TABLE IF NOT EXISTS risk_admissions (
+ client TEXT PRIMARY KEY, market TEXT NOT NULL, tag TEXT NOT NULL, day TEXT NOT NULL, at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS admission_account ON risk_admissions(market,tag,at);
 CREATE TABLE IF NOT EXISTS kv (
   k TEXT PRIMARY KEY, v TEXT NOT NULL, updated TEXT NOT NULL
 );
@@ -164,9 +212,9 @@ class Store:
         return self.db.execute(q + " ORDER BY id", args).fetchall()
 
     def log_decision(self, ts: datetime, market: str, team: str, setup: str, symbol: str, side: int,
-                     action: str, mode: str, reason: str = "") -> None:
-        self.db.execute("INSERT INTO decisions(ts,market,team,setup,symbol,side,action,mode,reason) VALUES(?,?,?,?,?,?,?,?,?)",
-                        (ts.isoformat(), market, team, setup, symbol, side, action, mode, reason[:500]))
+                     action: str, mode: str, reason: str = "") -> int:
+        return self.db.execute("INSERT INTO decisions(ts,market,team,setup,symbol,side,action,mode,reason) VALUES(?,?,?,?,?,?,?,?,?)",
+                        (ts.isoformat(), market, team, setup, symbol, side, action, mode, reason[:500])).lastrowid
 
     # ---- small state (roll state, last run marks) ------------------------------------------
     def get(self, k: str, default=None):
@@ -198,12 +246,14 @@ class Store:
                       if not o and date.fromisoformat(d).weekday() < 5)
 
     # ---- ledger journal -----------------------------------------------------------------
-    def record_fill(self, market: str, fill, mode: str, tag: str = "", ts: Optional[datetime] = None) -> None:
+    def record_fill(self, market: str, fill, mode: str, tag: str = "", ts: Optional[datetime] = None, decision_id: Optional[int] = None) -> None:
         if mode not in ("backtest", "shadow", "paper"):
             raise ValueError("mode must be backtest / shadow / paper")
-        self.db.execute("INSERT INTO fills(market,ts,symbol,side,qty,price,fees,mode,tag) VALUES(?,?,?,?,?,?,?,?,?)",
+        cursor = self.db.execute("INSERT INTO fills(market,ts,symbol,side,qty,price,fees,mode,tag) VALUES(?,?,?,?,?,?,?,?,?)",
                         (market, ts.isoformat() if ts else _now(), fill.inst.symbol, fill.side, fill.qty, str(fill.price),
                          str(fill.fees.total), mode, tag))
+        if decision_id is not None:
+            self.db.execute('INSERT INTO decision_fills VALUES(?,?)', (cursor.lastrowid, decision_id))
 
     def record_equity(self, market: str, day: date, equity: Decimal) -> None:
         self.db.execute("INSERT INTO equity VALUES(?,?,?) ON CONFLICT(market,day) DO UPDATE SET equity=excluded.equity",

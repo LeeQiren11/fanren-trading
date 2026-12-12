@@ -1,0 +1,146 @@
+{
+  "decision": {
+    "id": 1,
+    "ts": "2026-12-10T02:00:00+00:00",
+    "market": "futures_cn",
+    "team": "1H 团队",
+    "setup": "donchian@1h",
+    "symbol": "au2702",
+    "side": 1,
+    "action": "进场信号",
+    "mode": "shadow",
+    "reason": "影子观察"
+  },
+  "fills": [
+    {
+      "id": 1,
+      "market": "futures_cn",
+      "ts": "2026-12-10T02:00:00+00:00",
+      "symbol": "au2702",
+      "side": "buy",
+      "qty": 2,
+      "price": "603",
+      "fees": "20.00",
+      "mode": "shadow",
+      "tag": "donchian@1h"
+    },
+    {
+      "id": 2,
+      "market": "futures_cn",
+      "ts": "2026-12-10T04:00:00+00:00",
+      "symbol": "au2702",
+      "side": "sell",
+      "qty": 2,
+      "price": "590",
+      "fees": "20.00",
+      "mode": "shadow",
+      "tag": "donchian@1h"
+    }
+  ],
+  "daily_statements": [
+    {
+      "market": "futures_cn",
+      "mode": "shadow",
+      "tag": "donchian@1h",
+      "day": "2026-12-10",
+      "source": "fixed-independent-v1",
+      "actual": [
+        [
+          "au2702",
+          "buy",
+          2,
+          "603",
+          "20.00"
+        ],
+        [
+          "au2702",
+          "sell",
+          2,
+          "590",
+          "20.00"
+        ]
+      ],
+      "expected": [
+        [
+          "au2702",
+          "buy",
+          2,
+          "603",
+          "20"
+        ],
+        [
+          "au2702",
+          "sell",
+          2,
+          "590",
+          "20"
+        ]
+      ],
+      "matched": true,
+      "trace": [
+        {
+          "fill_id": 1,
+          "decision_id": 1
+        },
+        {
+          "fill_id": 2,
+          "decision_id": 1
+        }
+      ]
+    }
+  ],
+  "reconciliation": [
+    {
+      "id": 1,
+      "decision_id": 1,
+      "trading_day": "2026-12-10",
+      "source": "fixed-independent-v1",
+      "expected": [
+        [
+          "buy",
+          2,
+          "603",
+          "20"
+        ],
+        [
+          "sell",
+          2,
+          "590",
+          "20"
+        ]
+      ],
+      "actual": [
+        [
+          "buy",
+          2,
+          "603",
+          "20.00"
+        ],
+        [
+          "sell",
+          2,
+          "590",
+          "20.00"
+        ]
+      ],
+      "matched": 1
+    }
+  ],
+  "intent": [
+    {
+      "client_id": "e6be2e61e3194bce39e83c11054b048f073cd50abb054c88e923f3c160850083",
+      "signal_cut": "2026-12-10T02:00:00+00:00",
+      "decision_id": 1
+    }
+  ],
+  "ledger": {
+    "currency": "CNY",
+    "cash": "2973960.00",
+    "equity": "2973960.00",
+    "fees": "40.00",
+    "positions": {}
+  },
+  "scenario": "restart",
+  "code_commit": "adc41f53fda9c3ad79bc683e45582d83dfcb0e14",
+  "replay": "python -m pytest -q -s 'tests/test_v15_scheduler_trace.py::test_trace_from_scheduler[restart]'"
+}

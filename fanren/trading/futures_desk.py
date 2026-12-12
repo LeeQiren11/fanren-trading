@@ -18,9 +18,12 @@ Every decision (filled, skipped, rejected, and why) goes to the decision log the
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import re
 import tomllib
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -34,6 +37,7 @@ from ..data import futures as F
 from ..data.roll import RollState, must_leave, next_main
 from ..markets import load_market
 from ..markets.base import Fees, Instrument, d, round_price
+from ..ai import thesis as ledger
 from ..research.book import Book
 from ..rules.setups_futures import SETUPS
 from ..store import Store
@@ -48,12 +52,18 @@ def load_paper(path: Path = PAPER) -> dict:
     return tomllib.loads(path.read_text(encoding="utf-8"))
 
 
+class StaleFeed(F.SourceError):
+    """A feed responded without a current closed bar."""
+
+
 @dataclass
 class Feed:
     """Where bars come from. The real feed calls Sina/Yahoo; tests pass fakes."""
     signal_1h: Callable[[str], list]            # product -> hourly bars of the continuous series
     contract_1h: Callable[[str], list]          # traded symbol -> hourly bars
     open_interest: Callable[[str, date], dict] = lambda product, day: {}
+    # Live COMEX uses explicit delivery months. Isolated simulation feeds may supply their own symbols.
+    delivery_months: dict[str, str] | None = None
 
 
 def real_feed(market_id: str, cfg: dict) -> Feed:
@@ -74,9 +84,15 @@ def real_feed(market_id: str, cfg: dict) -> Feed:
         return F.comex_bars(codes[product], "60m", client)
 
     def ycon(symbol):
-        return [F.IBar(symbol, b.ts, b.open, b.high, b.low, b.close, b.volume) for b in ysig(symbol)]
+        ticker = F.comex_contract_ticker(symbol, codes)
+        return F.comex_bars(ticker, "60m", client)
 
-    return Feed(ysig, ycon)
+    months = cfg[market_id].get("delivery_months", {})
+    for product, symbol in months.items():
+        if product not in codes or product_of(symbol) != product:
+            raise ValueError(f"invalid COMEX delivery month for {product}")
+        F.comex_contract_ticker(symbol, codes)
+    return Feed(ysig, ycon, delivery_months=months)
 
 
 def product_of(symbol: str) -> str:
@@ -98,10 +114,11 @@ class FuturesDesk:
     def __init__(self, store: Store, market_id: str, feed: Feed, cfg: Optional[dict] = None,
                  limits: Optional[RiskLimits] = None,
                  reviewer: Optional[Callable[[dict], tuple]] = None, plugin=None,
-                 paper_allowed: bool = True):
+                 paper_allowed: bool = True, require_portfolio: bool = False):
         self.store, self.mid, self.feed = store, market_id, feed
         self.cfg = cfg or load_paper()
         self.plugin = plugin or load_market(market_id)
+        self.require_portfolio = require_portfolio
         self.paper_allowed = paper_allowed     # False when today's preflight failed: watch only
         self.products = list(self.cfg[market_id]["products"])
         self.capital = d(self.cfg["capital"][market_id])
@@ -109,7 +126,12 @@ class FuturesDesk:
         self.risk_per_trade = d(fut["risk_per_trade"])
         self.shadow_days = int(fut["shadow_days"])
         self.max_pending = int(fut["max_pending_bars"])
-        self.limits = limits or RiskLimits.load()
+        self.risk_error = None
+        try:
+            self.limits = limits or RiskLimits.load()
+        except (OSError, ValueError, ArithmeticError, TypeError, KeyError) as exc:
+            self.limits = None
+            self.risk_error = f"风控配置不可用：{type(exc).__name__}"
         Book(store)                    # makes sure the trials table exists
         # until the AI team is connected every paper proposal passes with this note
         self.reviewer = reviewer or (lambda proposal: (True, "AI 复核未接入，按规则放行", 1.0))
@@ -123,7 +145,7 @@ class FuturesDesk:
 
     def traded(self, product: str) -> Optional[str]:
         if self.mid != "futures_cn":
-            return product
+            return product if self.feed.delivery_months is None else self.feed.delivery_months.get(product)
         st = self.store.get(f"roll:{self.mid}:{product}")
         return f"{product}{st['main']}" if st and st.get("main") else None
 
@@ -132,6 +154,46 @@ class FuturesDesk:
         for _ts, sym, side, qty, px, fees, _tag in self.store.load_fills(self.mid, mode, tag):
             acct.apply(Fill(self.inst(sym), side, qty, Decimal(px), Fees(commission=Decimal(fees))))
         return acct
+
+    def paper_book(self, account: str, broker_currency: str, fx=None) -> dict:
+        """Explicit paper-book figures for a broker cross-check.
+
+        A missing mark or an unpersisted order list stays missing. It is not reported as zero,
+        and a missing mark is not replaced with the average fill price.
+        """
+        acct = self.account("paper", DESK_TAG)
+        positions, prices, missing_price = [], {}, False
+        for sym, pos in sorted(acct.positions.items()):
+            if not pos.qty:
+                continue
+            last = self._bars(sym, "1h", 1)
+            if not last:
+                missing_price = True
+                break
+            prices[sym] = last[-1].close
+            positions.append({"symbol": sym, "qty": pos.qty})
+        row = self.store.db.execute("SELECT v FROM kv WHERE k=?", (f"pending:{self.mid}",)).fetchone()
+        open_orders = None
+        if row is not None:
+            try:
+                pending = json.loads(row[0])
+            except (TypeError, json.JSONDecodeError):
+                pending = None
+            if isinstance(pending, list):
+                open_orders = 0
+                for order in pending:
+                    if not isinstance(order, dict) or not isinstance(order.get("mode"), str) or not order["mode"]:
+                        open_orders = None
+                        break
+                    if order["mode"] == "paper":
+                        open_orders += 1
+        return {
+            "account": account, "market": self.mid, "currency": self.plugin.currency,
+            "broker_currency": broker_currency, "cash": acct.cash,
+            "equity": None if missing_price else acct.equity(prices),
+            "positions": None if missing_price else positions,
+            "open_orders": open_orders, "fx": fx,
+        }
 
     def _meta_key(self, mode: str, tag: str, symbol: str) -> str:
         return f"pos:{self.mid}:{mode}:{tag}:{symbol}"
@@ -152,8 +214,8 @@ class FuturesDesk:
     def refresh(self, now: datetime, rep: CycleReport) -> None:
         for p in self.products:
             bars = [b for b in self.feed.signal_1h(p) if b.ts <= now]
-            if not bars:
-                raise F.SourceError(f"{p}: no closed hourly bars")
+            if not bars or now - bars[-1].ts >= timedelta(hours=1):
+                raise StaleFeed(f"{p}: missing or stale closed signal bar")
             sym = self.series(p)
             bars = [F.IBar(sym, b.ts, b.open, b.high, b.low, b.close, b.volume, b.oi, b.trading_day) for b in bars]
             self.store.upsert_ibars(self.mid, bars, "1h", "feed")
@@ -163,8 +225,12 @@ class FuturesDesk:
             if self.mid == "futures_cn" and self.traded(p) is None:
                 self.update_roll(p, now.astimezone(self.plugin.tz).date(), rep)
         wanted = {self.traded(p) for p in self.products} | {m["symbol"] for _, m in self.metas()}
+        wanted.update(o["symbol"] for o in self.store.get(f"pending:{self.mid}", [])
+                      if o["kind"] == "close")
         for sym in sorted(s for s in wanted if s):
             bars = [b for b in self.feed.contract_1h(sym) if b.ts <= now]
+            if not bars or now - bars[-1].ts >= timedelta(hours=1):
+                raise StaleFeed(f"{sym}: missing or stale closed contract bar")
             bars = [F.IBar(sym, b.ts, b.open, b.high, b.low, b.close, b.volume, b.oi, b.trading_day) for b in bars]
             self.store.upsert_ibars(self.mid, bars, "1h", "feed")
 
@@ -180,21 +246,124 @@ class FuturesDesk:
             rep.add(f"{product} 主力合约 {state.main or '无'} → {new.main}")
 
     # ---- 2. pending orders --------------------------------------------------------------------
-    def _queue(self, order: dict) -> None:
-        pend = self.store.get(f"pending:{self.mid}", [])
-        pend.append(order)
-        self.store.put(f"pending:{self.mid}", pend)
+    def _client_id(self, order: dict) -> str:
+        # One action per strategy, account, instrument and signal cut; never use wall clock or queue index.
+        identity = [self.mid, *(order[k] for k in ('mode', 'tag', 'setup', 'symbol', 'kind', 'side')),
+                    datetime.fromisoformat(order['after']).astimezone(timezone.utc).isoformat()]
+        return hashlib.sha256(json.dumps(identity, separators=(',', ':')).encode()).hexdigest()
 
-    def fill_pending(self, rep: CycleReport) -> None:
+    def _queue(self, order: dict, now: datetime | None = None) -> None:
+        client_id = self._client_id(order)
+        with (nullcontext() if self.store.db.in_transaction else self.store.tx()):
+            key = f'intent:{self.mid}:{client_id}'
+            if self.store.get(key) is not None:
+                return
+            pend = self.store.get(f'pending:{self.mid}', [])
+            if self.require_portfolio and order["mode"] == "paper" and order["kind"] == "open":
+                from ..core.reservations import reserve
+                reason = self.entry_blocker(now or datetime.fromisoformat(order["after"])) or reserve(self, order, pend)
+                if reason:
+                    self.store.log_decision(datetime.fromisoformat(order["after"]), self.mid, order["team"],
+                                            order["setup"], order["symbol"], order["side"], "风控拒绝", "paper", reason)
+                    self.store.put(key, dict(client_id=client_id, rejected=reason, decision_id=order.get("decision_id")))
+                    return
+            pend.append({**order, 'client_id': client_id})
+            self.store.put(key, {'client_id': client_id, 'signal_cut': order['after'],
+                                 'decision_id': order.get('decision_id')})
+            self.store.put(f'pending:{self.mid}', pend)
+
+    def protection_gaps(self) -> list[dict]:
+        """Rebuild paper quantities from fills; never infer protection from a position."""
+        net = {(tag, symbol): qty for tag, symbol, qty in self.store.db.execute(
+            "SELECT tag,symbol,SUM(CASE side WHEN 'buy' THEN qty ELSE -qty END) "
+            "FROM fills WHERE market=? AND mode='paper' GROUP BY tag,symbol", (self.mid,))}
+        meta = {(m['tag'], m['symbol']): m for _, m in self.metas() if m['mode'] == 'paper'}
+        gaps = []
+        for tag, symbol in sorted(net.keys() | meta.keys()):
+            qty = net.get((tag, symbol), 0)
+            protection = meta.get((tag, symbol))
+            covered = protection.get('protected_qty') if protection else None
+            if not qty and not protection:
+                continue
+            if (not qty or not protection or type(covered) is not int or covered != abs(qty)
+                    or protection.get('side') != (1 if qty > 0 else -1)):
+                gaps.append(dict(tag=tag, symbol=symbol, net=qty, protected=covered))
+        return gaps
+
+    def entry_blocker(self, now):
+        from ..core.portfolio import active_halt, assessment_blocker
+        if self.risk_error:
+            return self.risk_error
+        pause = self.store.get("operator_pause:global") or self.store.get("operator_pause:" + self.mid)
+        if pause:
+            return f"人工暂停 {pause['actor']}: {pause['reason']}"
+        halt = active_halt(self.store.db, self.mid)
+        if halt:
+            return f"持续熔断 {halt[0]}: {halt[1]}"
+        if self.store.db.execute("SELECT 1 FROM kv WHERE k LIKE ? AND json_extract(v,'$.matched')=0 LIMIT 1",
+                                 (f"day_statement:{self.mid}:paper:%",)).fetchone():
+            return "日终成交流水与独立对账单不符"
+        spec = (self.cfg.get("portfolio") or {}).get("broker_crosscheck") or {}
+        links = spec.get("links") or {}
+        required = any(isinstance(item, dict) and item.get("market") == self.mid for item in links.values())
+        if required or self.store.get("broker_crosscheck:" + self.mid) is not None:
+            from ..core.broker_crosscheck import open_blocker
+            blocked = open_blocker(self.store, self.mid, now, required=required,
+                                   max_age=self.cfg.get("futures", {}).get("valuation_max_age_seconds"))
+            if blocked:
+                return blocked
+        if not self.paper_allowed:
+            return "执行前预检未通过"
+        if self.require_portfolio:
+            return assessment_blocker(self.store, self.mid, now,
+                                      self.cfg["futures"].get("valuation_max_age_seconds"))
+        return None
+
+    def fill_pending(self, rep: CycleReport, now=None) -> None:
+        gaps = self.protection_gaps()
+        self.store.put(f'protection_gaps:{self.mid}', gaps)
         pend = self.store.get(f"pending:{self.mid}", [])
         keep = []
         for o in pend:
-            if o['kind'] == 'open' and o['mode'] == 'paper' and not self.paper_allowed:
+            if (o['kind'] == 'open' and self.feed.delivery_months is not None
+                    and o['symbol'] not in self.feed.delivery_months.values()):
                 self._log(datetime.fromisoformat(o['after']), o['team'], o['setup'], o['symbol'],
-                          o['side'], '风控拒绝', 'paper', '执行前预检未通过', rep)
+                          o['side'], '作废', o['mode'], '缺少已选择的交割月份', rep)
+                continue
+            if o['kind'] == 'open' and self.risk_error:
+                self._log(datetime.fromisoformat(o['after']), o['team'], o['setup'], o['symbol'],
+                          o['side'], '风控拒绝', o['mode'], self.risk_error, rep)
+                continue
+            if o['kind'] == 'open' and o['mode'] == 'paper':
+                reason = self.entry_blocker(now or datetime.now(timezone.utc))
+                if self.require_portfolio and not reason and "reserve_price" not in o:
+                    reason = "委托缺少额度预留"
+                if reason or gaps:
+                    reason = "成交净仓与保护记录不符" if gaps else reason
+                    self._log(datetime.fromisoformat(o['after']), o['team'], o['setup'], o['symbol'],
+                              o['side'], '风控拒绝', 'paper', reason, rep)
+                    continue
+            if self.feed.delivery_months is not None and o["symbol"] in self.products:
+                keep.append(o)  # legacy continuous-symbol exit requires external reconciliation
                 continue
             bars = self._bars(o["symbol"], "1h", 50)
             after = datetime.fromisoformat(o["after"])
+            if old_symbol := o.get('roll_from'):
+                old_position = self.account(o['mode'], o['tag']).position(self.inst(old_symbol))
+                if old_position.qty:
+                    keep.append(o)
+                    continue
+                last_exit = self.store.db.execute(
+                    'SELECT ts FROM fills WHERE market=? AND mode=? AND tag=? AND symbol=? ORDER BY id DESC LIMIT 1',
+                    (self.mid, o['mode'], o['tag'], old_symbol)).fetchone()
+                if not last_exit:
+                    self._log(after, o['team'], o['setup'], o['symbol'], o['side'], '作废',
+                              o['mode'], '旧合约无平仓流水', rep)
+                    continue
+                # Queued fills are stamped at bar start. Never infer that the new leg
+                # could execute in the same bar (a protective exit is already bar-end).
+                cleared_at = datetime.fromisoformat(last_exit[0]) + timedelta(hours=1)
+                after = max(after, cleared_at)
             new = [(i, b) for i, b in enumerate(bars) if b.ts > after]
             if not new:
                 keep.append(o)
@@ -219,8 +388,14 @@ class FuturesDesk:
                           f"{self.max_pending} 根内未成交", rep)
         self.store.put(f"pending:{self.mid}", keep)
 
+    def _volume_key(self, mode, tag, sym, ts):
+        return f'bar_volume:{self.mid}:{mode}:{tag}:{sym}:{ts.isoformat()}'
+
     def _execute(self, o: dict, b, mb: Bar, rep: CycleReport) -> bool:
         mode, tag, sym = o["mode"], o["tag"], o["symbol"]
+        volume_key = self._volume_key(mode, tag, sym, b.ts)
+        used = self.store.get(volume_key, 0)
+        available = max(0, mb.volume - used)
         inst = self.inst(sym)
         acct = self.account(mode, tag)
         pos = acct.position(inst)
@@ -231,36 +406,66 @@ class FuturesDesk:
                 self.store.db.execute("DELETE FROM kv WHERE k=?", (key,))
                 return True
             side = "sell" if pos.qty > 0 else "buy"
-            r = match_bar(self.plugin, Order(inst, side, abs(pos.qty), reduce_only=True), mb)
+            qty = min(abs(pos.qty), available)
+            r = match_bar(self.plugin, Order(inst, side, qty, reduce_only=True), mb)
             if isinstance(r, Reject):
                 return False
             acct.apply(r)
-            self.store.record_fill(self.mid, r, mode, tag, ts=start)
+            self.store.record_fill(self.mid, r, mode, tag, ts=start, decision_id=o.get('decision_id'))
+            self.store.put(volume_key, used + r.qty)
+            remaining = abs(acct.position(inst).qty)
+            if remaining:
+                meta = self.store.get(key)
+                if meta:
+                    meta['protected_qty'] = remaining
+                    self.store.put(key, meta)
+                self._log(b.ts, o['team'], o['setup'], sym, o['side'], '部分平仓', mode,
+                          f'成交 {r.qty}，待平 {remaining}', rep)
+                return False
             self.store.db.execute("DELETE FROM kv WHERE k=?", (key,))
             self._log(b.ts, o["team"], o["setup"], sym, o["side"], "平仓", mode, o.get("why", ""), rep)
             return True
         # open
-        if pos.qty != 0:
+        already = int(o.get('filled_qty', 0))
+        meta = self.store.get(key) or {}
+        if (already and (pos.qty != already * o['side'] or meta.get('client_id') != o.get('client_id')
+                         or meta.get('trigger_reason'))) or (not already and pos.qty != 0):
             self._log(b.ts, o["team"], o["setup"], sym, o["side"], "跳过", mode, "已有持仓", rep)
             return True
         ref = d(o["ref"])
         stop = d(o["stop"])
         limit = round_price(ref * (1 + CHASE * o["side"]), inst.tick)
-        eq = acct.equity({sym: b.open})
+        prices = {sym: b.open}
+        for other in acct.positions:
+            if other == sym:
+                continue
+            # Use only observations available at the execution cut.
+            mark = self.store.db.execute(
+                "SELECT ts,close FROM ibars WHERE market=? AND symbol=? AND period='1h' AND ts<=? "
+                "ORDER BY ts DESC LIMIT 1", (self.mid, other, start.isoformat())).fetchone()
+            if mark and start - datetime.fromisoformat(mark[0]) < timedelta(hours=1):
+                prices[other] = d(mark[1])
+            elif mode == "paper":
+                self._log(b.ts, o["team"], o["setup"], sym, o["side"], "风控拒绝", mode,
+                          f"{other} 缺少同切点估值", rep)
+                return True
+        eq = acct.equity(prices)
         per = abs(ref - stop) * inst.multiplier
         qty = int(eq * self.risk_per_trade * Decimal(str(o.get("size", 1.0))) / per) if per > 0 else 0
+        target = o.setdefault('target_qty', qty)
+        qty = target - already
         if qty < 1:
             self._log(b.ts, o["team"], o["setup"], sym, o["side"], "跳过", mode,
                       f"一手的止损亏损 {per:.0f} 超过权益的 {self.risk_per_trade:.1%}", rep)
             return True
         order = Order(inst, "buy" if o["side"] == 1 else "sell", qty, limit, tag=o["setup"])
         if mode == "paper":
-            state = check_breakers(self.limits, self._day_state(), {self.mid: acct.equity({sym: b.open})})
-            dec = check_order(self.limits, state, acct, order, b.open, {sym: b.open}, stop=stop)
+            state = check_breakers(self.limits, self._day_state(), {self.mid: eq})
+            dec = check_order(self.limits, state, acct, order, b.open, prices, stop=stop)
             if not dec.ok:
                 self._log(b.ts, o["team"], o["setup"], sym, o["side"], "风控拒绝", mode, "；".join(dec.reasons), rep)
                 return True
-        r = match_bar(self.plugin, order, mb)
+        r = match_bar(self.plugin, Order(inst, order.side, min(qty, available), limit, tag=o['setup']), mb)
         if isinstance(r, Reject):
             self._log(b.ts, o["team"], o["setup"], sym, o["side"], "未成交", mode, r.reason, rep)
             return False
@@ -269,12 +474,15 @@ class FuturesDesk:
         except LedgerError as e:
             self._log(b.ts, o["team"], o["setup"], sym, o["side"], "账本拒绝", mode, str(e), rep)
             return True
-        self.store.record_fill(self.mid, r, mode, tag, ts=start)
-        self.store.put(key, {"symbol": sym, "mode": mode, "tag": tag, "side": o["side"], "stop": str(stop),
+        self.store.record_fill(self.mid, r, mode, tag, ts=start, decision_id=o.get('decision_id'))
+        self.store.put(volume_key, used + r.qty)
+        o['filled_qty'] = already + r.qty
+        self.store.put(key, {"decision_id": o.get('decision_id'), 'client_id': o.get('client_id'), "protected_qty": o['filled_qty'], "symbol": sym, "mode": mode, "tag": tag, "side": o["side"], "stop": str(stop),
                              "take": o.get("take"), "setup": o["setup"], "team": o["team"],
-                             "opened": b.ts.isoformat(), "checked": o["after"], "entry": str(r.price)})
-        self._log(b.ts, o["team"], o["setup"], sym, o["side"], f"开仓 {qty} 手 @ {r.price}", mode, o.get("why", ""), rep)
-        return True
+                             "opened": meta.get('opened', b.ts.isoformat()), "checked": meta.get('checked', o['after']),
+                             "entry": str(acct.position(inst).avg_price)})
+        self._log(b.ts, o["team"], o["setup"], sym, o["side"], f"开仓 {r.qty} 手 @ {r.price}", mode, o.get("why", ""), rep)
+        return o['filled_qty'] == target
 
     def _day_state(self) -> DayState:
         r = self.store.db.execute("SELECT equity FROM equity WHERE market=? ORDER BY day DESC LIMIT 1",
@@ -284,6 +492,8 @@ class FuturesDesk:
     # ---- 3. stops and takes -------------------------------------------------------------------
     def check_stops(self, rep: CycleReport) -> None:
         for key, m in self.metas():
+            if self.feed.delivery_months is not None and m["symbol"] in self.products:
+                continue
             bars = self._bars(m["symbol"], "1h", 100)
             checked = datetime.fromisoformat(m["checked"])
             inst = self.inst(m["symbol"])
@@ -294,7 +504,8 @@ class FuturesDesk:
                 stop, take = d(m["stop"]), d(m["take"]) if m.get("take") else None
                 hit_stop = b.low <= stop if long_ else b.high >= stop
                 hit_take = take is not None and (b.high >= take if long_ else b.low <= take)
-                if not (hit_stop or hit_take):
+                triggered = m.get('trigger_reason')
+                if not (triggered or hit_stop or hit_take):
                     m["checked"] = b.ts.isoformat()
                     continue
                 acct = self.account(m["mode"], m["tag"])
@@ -302,17 +513,36 @@ class FuturesDesk:
                 if pos.qty == 0:
                     break
                 side = "sell" if pos.qty > 0 else "buy"
-                if hit_stop:
+                if triggered:
+                    px, why = b.open, triggered
+                elif hit_stop:
                     px, why = (min(b.open, stop) if long_ else max(b.open, stop)), "止损"
                 else:
                     px, why = (max(b.open, take) if long_ else min(b.open, take)), "止盈"
-                lim = self.plugin.price_limits(inst, bars[i - 1].close if i > 0 else b.open)
+                previous = bars[i - 1].close if i > 0 else b.open
+                if not triggered:
+                    m.update(trigger_reason=why, triggered_at=b.ts.isoformat())
+                    self._log(b.ts, m['team'], m['setup'], m['symbol'], m['side'], why+'触发', m['mode'], '等待可成交行情', rep)
+                quote = Bar(b.open, b.high, b.low, b.close, previous, volume=b.volume)
+                executable = match_bar(self.plugin, Order(inst, side, abs(pos.qty), reduce_only=True), quote)
+                volume_key = self._volume_key(m['mode'], m['tag'], m['symbol'], b.ts)
+                used = self.store.get(volume_key, 0)
+                if isinstance(executable, Reject) or b.volume - used < abs(pos.qty):
+                    m['checked'] = b.ts.isoformat()
+                    continue
+                lim = self.plugin.price_limits(inst, previous)
                 if lim:
                     px = min(max(px, lim[0]), lim[1])
+                if not b.low <= px <= b.high:
+                    m['checked'] = b.ts.isoformat()
+                    continue
                 fill = Fill(inst, side, abs(pos.qty), px, self.plugin.fees(inst, side, abs(pos.qty), px))
                 acct.apply(fill)
-                self.store.record_fill(self.mid, fill, m["mode"], m["tag"], ts=b.ts)
+                self.store.put(volume_key, used + fill.qty)
+                self.store.record_fill(self.mid, fill, m["mode"], m["tag"], ts=b.ts, decision_id=m.get('decision_id'))
                 self.store.db.execute("DELETE FROM kv WHERE k=?", (key,))
+                if m["mode"] == "paper":
+                    ledger.close(self.store, self.mid, product_of(m["symbol"]), f"{why} @ {px}", b.ts)
                 self._log(b.ts, m["team"], m["setup"], m["symbol"], m["side"], why, m["mode"], f"@ {px}", rep)
                 m = None
                 break
@@ -367,11 +597,12 @@ class FuturesDesk:
                     self._queue({"mode": m["mode"], "tag": m["tag"], "symbol": main, "kind": "open",
                                  "side": m["side"], "after": new_last[-1].ts.isoformat(), "ref": str(ref),
                                  "stop": str(round_price(ref * ratio, self.inst(main).tick)), "take": None,
-                                 "setup": m["setup"], "team": m["team"], "why": f"换月自 {m['symbol']}"})
+                                 "setup": m["setup"], "team": m["team"], "why": f"换月自 {m['symbol']}",
+                                 "roll_from": m['symbol'], "decision_id": m.get('decision_id')}, now)
                 rep.add(f"{m['symbol']} 换月 → {main}")
 
     def _close_order(self, m: dict, after: datetime) -> dict:
-        return {"mode": m["mode"], "tag": m["tag"], "symbol": m["symbol"], "kind": "close", "side": m["side"],
+        return {"decision_id": m.get('decision_id'), "mode": m["mode"], "tag": m["tag"], "symbol": m["symbol"], "kind": "close", "side": m["side"],
                 "after": after.isoformat(), "setup": m["setup"], "team": m["team"]}
 
     def _pending_close(self, m: dict) -> bool:
@@ -380,11 +611,28 @@ class FuturesDesk:
 
     # ---- 5. signals ---------------------------------------------------------------------------
     def signed(self, name: str, today: date) -> bool:
-        r = self.store.db.execute("SELECT tier, ts FROM trials WHERE market=? AND name=? ORDER BY id DESC LIMIT 1",
-                                  (self.mid, name)).fetchone()
-        if not r or r[0] != "formal":
+        trial = self.store.db.execute("SELECT id,tier,fingerprint FROM trials WHERE market=? AND name=? "
+                                      "ORDER BY id DESC LIMIT 1", (self.mid, name)).fetchone()
+        if not trial or trial[1] != "formal":
             return False
-        return (today - date.fromisoformat(r[1][:10])).days >= self.shadow_days
+        count, = self.store.db.execute(
+            "SELECT count(*) FROM shadow_sessions WHERE market=? AND trial=? AND fingerprint=? AND day<?",
+            (self.mid, trial[0], trial[2], today.isoformat())).fetchone()
+        return count >= self.shadow_days
+
+    def observe_session(self, name, bar, now):
+        if now - bar.ts >= timedelta(hours=1) or not self.plugin.is_open(bar.ts - timedelta(seconds=1)):
+            return
+        latest = self.store.db.execute("SELECT id,fingerprint,tier,ts FROM trials WHERE market=? AND name=? "
+                                       "ORDER BY id DESC LIMIT 1", (self.mid, name)).fetchone()
+        if not latest or latest[2] != "formal" or datetime.fromisoformat(latest[3]) > bar.ts:
+            return
+        local = bar.ts.astimezone(self.plugin.tz)
+        day = bar.trading_day or local.date()
+        if self.mid == "comex" and local.hour >= 18:
+            day += timedelta(days=1)
+        self.store.db.execute("INSERT OR IGNORE INTO shadow_sessions VALUES(?,?,?,?,?)",
+                              (self.mid, latest[0], latest[1], day.isoformat(), bar.ts.isoformat()))
 
     def signals(self, now: datetime, rep: CycleReport) -> None:
         today = now.astimezone(self.plugin.tz).date()
@@ -405,10 +653,13 @@ class FuturesDesk:
                     last_ts = bars[-1].ts.isoformat()
                     if self.store.get(mark) == last_ts:
                         continue
-                    self.store.put(mark, last_ts)
                     sig = fn(bars)
+                    if (not paper and len(bars) > sig.warmup and bars[-1].volume > 0
+                            and self.traded(p) and self._bars(self.traded(p), "1h", 1)):
+                        self.observe_session(full, bars[-1], now)
                     i = len(bars) - 1
-                    if i < sig.warmup:
+                    if i < sig.warmup or (not sig.exits[i] and sig.entries[i] is None):
+                        self.store.put(mark, last_ts)
                         continue
                     sym = self.traded(p)
                     if sym is None:
@@ -430,8 +681,11 @@ class FuturesDesk:
                     if self.mid == "comex" and self.comex_flat_window(today, p):
                         self._log(bars[i].ts, team, full, sym, e.side, "跳过", mode, "换月窗口不开新仓", rep)
                         continue
-                    if paper and not self.paper_allowed:
-                        self._log(bars[i].ts, team, full, sym, e.side, "跳过", mode, "今日预检未通过，只看不做", rep)
+                    if self.risk_error:
+                        self._log(bars[i].ts, team, full, sym, e.side, "风控拒绝", mode, self.risk_error, rep)
+                        continue
+                    if paper and (blocker := self.entry_blocker(now)):
+                        self._log(bars[i].ts, team, full, sym, e.side, "跳过", mode, blocker, rep)
                         continue
                     if paper:
                         owner = [m for m in metas.values() if m["mode"] == "paper" and product_of(m["symbol"]) == p]
@@ -455,9 +709,21 @@ class FuturesDesk:
                              "stop": str(round_price(ref * ratio, self.inst(sym).tick)),
                              "take": None if e.take is None else str(round_price(ref * e.take / bars[i].close, self.inst(sym).tick)),
                              "setup": full, "team": team, "why": note, "size": size}
-                    self._queue(order)
+                    with self.store.tx():
+                        if self.store.get(mark) == last_ts:
+                            continue
+                        order['decision_id'] = self.store.log_decision(bars[i].ts, self.mid, team, full, sym,
+                                                                        e.side, '进场信号', mode, note)
+                        from ..ai.council import enqueue
+                        evidence = dict(market=self.mid, setup=full, signal=last_ts, symbol=sym, side=e.side,
+                                        close=str(bars[i].close), stop=order["stop"], mode=mode,
+                                        team=team, strategy_version=hashlib.sha256(Path(fn.__code__.co_filename).read_bytes()).hexdigest(),
+                                        pending=len(pend), protections=len(metas))
+                        enqueue(self.store, order["decision_id"], evidence, bars[i].ts, bars[i].ts + timedelta(hours=1))
+                        self._queue(order, now)
+                        self.store.put(mark, last_ts)
                     pend.append(order)
-                    self._log(bars[i].ts, team, full, sym, e.side, "进场信号", mode, note, rep)
+                    rep.add(f'{full} {sym} 进场信号（{note}）')
 
     # ---- 6. equity ----------------------------------------------------------------------------
     def mark(self) -> Decimal:
@@ -468,9 +734,27 @@ class FuturesDesk:
             if last:
                 prices[p.inst.symbol] = last[-1].close
         eq = acct.equity(prices)
+        self._thesis_marks(acct)
         self.store.put(f"equity_now:{self.mid}", {"equity": str(eq), "margin": str(acct.margin_used(prices)),
                                                   "positions": {s: p.qty for s, p in acct.positions.items()}})
         return eq
+
+    def _thesis_marks(self, acct: Account) -> None:
+        """Feed the thesis ledger: record invalidation-level touches, close theses whose trade is gone
+        (never filled, rolled flat or closed outside check_stops). Recording only, no trading."""
+        held = {product_of(s) for s, p in acct.positions.items() if p.qty != 0}
+        pending = {product_of(o["symbol"]) for o in self.store.get(f"pending:{self.mid}", [])}
+        last_ts, prices = None, {}
+        for t in ledger.open_theses(self.store, self.mid):
+            bars = self._bars(self.series(t["product"]), "1h", 1)
+            if bars:
+                prices[t["product"]], last_ts = bars[-1].close, max(last_ts or bars[-1].ts, bars[-1].ts)
+        if last_ts is not None:
+            ledger.mark(self.store, self.mid, prices, last_ts)
+        now = last_ts or datetime.now(timezone.utc)
+        for t in ledger.open_theses(self.store, self.mid):
+            if t["product"] not in held and t["product"] not in pending and t["opened"] < (now - timedelta(hours=3)).isoformat():
+                ledger.close(self.store, self.mid, t["product"], "未成交或已离场", now)
 
     def record_day(self, day: date) -> str:
         eq = self.mark()
@@ -480,17 +764,45 @@ class FuturesDesk:
     def cycle(self, now: Optional[datetime] = None) -> str:
         now = now or datetime.now(timezone.utc)
         rep = CycleReport()
-        self.refresh(now, rep)
+        try:
+            self.refresh(now, rep)
+        except (F.SourceError, OSError, TimeoutError) as exc:
+            # Do not let a failed signal feed suppress protection on a different,
+            # still reachable contract feed. No opening or roll is allowed here.
+            errors = [type(exc).__name__]
+            symbols = {m['symbol'] for _, m in self.metas()}
+            pending = self.store.get(f'pending:{self.mid}', [])
+            symbols.update(o['symbol'] for o in pending if o['kind'] == 'close')
+            for symbol in sorted(symbols):
+                try:
+                    bars = [b for b in self.feed.contract_1h(symbol) if b.ts <= now]
+                    bars = [F.IBar(symbol, b.ts, b.open, b.high, b.low, b.close,
+                                   b.volume, b.oi, b.trading_day) for b in bars]
+                    self.store.upsert_ibars(self.mid, bars, '1h', 'exit-recovery')
+                except (F.SourceError, OSError, TimeoutError) as failure:
+                    errors.append(f'{symbol}:{type(failure).__name__}')
+            with self.store.tx():
+                self.store.put(f'feed_health:{self.mid}', {'ok': False, 'at': now.isoformat(),
+                                                          'errors': errors})
+                self.store.put(f'pending:{self.mid}', [o for o in pending if o['kind'] == 'close'])
+                self.fill_pending(rep, now)
+                self.check_stops(rep)
+            if isinstance(exc, StaleFeed):
+                rep.add(str(exc))
+                return str(rep)
+            # Keep the runner status failed; recovery of exits is not feed recovery.
+            raise
+        self.store.put(f'feed_health:{self.mid}', {'ok': True, 'at': now.isoformat()})
         # Each phase commits its journal and its consumption cursor together.
         # Fetching market data stays outside these write transactions.
         with self.store.tx():
-            self.fill_pending(rep)
+            self.fill_pending(rep, now)
         with self.store.tx():
             self.check_stops(rep)
         with self.store.tx():
             self.rolls(now, rep)
         self.signals(now, rep)
         with self.store.tx():
-            self.fill_pending(rep)
+            self.fill_pending(rep, now)
         self.mark()
         return str(rep)

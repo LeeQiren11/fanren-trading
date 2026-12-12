@@ -34,6 +34,8 @@ class RiskLimits:
     futures_name_margin: Decimal = Decimal("0.10")
     trade_risk: Decimal = Decimal("0.004")
 
+    max_drawdown: Decimal | None = None
+
     @classmethod
     def load(cls, path: Path = RISK_CONFIG) -> "RiskLimits":
         raw = tomllib.loads(path.read_text(encoding="utf-8"))["limits"]
@@ -81,8 +83,15 @@ def check_order(limits: RiskLimits, state: DayState, acct: Account, order: Order
     plugin = acct.plugin
     inst = order.inst
     price = d(price)
-    if order.reduce_only or _reduces(order, acct):
-        return Decision(True)               # closing risk is always allowed
+    if type(order.qty) is not int or order.qty <= 0 or order.side not in ('buy', 'sell'):
+        return Decision(False, ['委托方向或数量无效'])
+    reduces = _reduces(order, acct)
+    if order.reduce_only and not reduces:
+        return Decision(False, ['减仓方向错误或超过净仓'])
+    if reduces:
+        if order.side == 'sell' and not plugin.same_day_sell(inst) and order.qty > acct.sellable(inst):
+            return Decision(False, ['减仓超过当日可卖数量'])
+        return Decision(True)
     reasons: list[str] = []
     if state.global_halted:
         reasons.append("总熔断：今天所有市场暂停开新仓")

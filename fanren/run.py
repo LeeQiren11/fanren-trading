@@ -30,13 +30,15 @@ class Runner:
     def __init__(self, store: Store, data_dir: Path, feeds: dict | None = None):
         self.store, self.data_dir = store, data_dir
         self.cfg = load_paper()
-        self.plugins = {m: load_market(m) for m in FUTURES}
+        self.plugins = {m: load_market(m) for m in (*FUTURES, "cn_a", "hk", "us")}
         self.feeds = feeds or {m: real_feed(m, self.cfg) for m in FUTURES}
         self.apply_calendars()
 
     # ---- calendars ---------------------------------------------------------------------------
     def apply_calendars(self) -> None:
         for m, p in self.plugins.items():
+            if m in ("cn_a", "hk", "us"):
+                p.cfg["early_closes"] = self.store.get(f"early_closes:{m}", {})
             for y in (date.today().year, date.today().year + 1):
                 days = self.store.get(f"holidays:{m}:{y}")
                 if days is not None:
@@ -59,27 +61,38 @@ class Runner:
         return "；".join(out) or "已是最新"
 
     # ---- desks ---------------------------------------------------------------------------------
-    def desk(self, m: str) -> FuturesDesk:
+    def desk(self, m: str, now: datetime | None = None) -> FuturesDesk:
         p = self.plugins[m]
-        today = datetime.now(timezone.utc).astimezone(p.tz).date()
+        today = (now or datetime.now(timezone.utc)).astimezone(p.tz).date()
         pre = self.store.job_status(f"{m}.preflight", today)
         from .ai.futures_team import make_reviewer
         from .rules.setups_futures import SETUPS
-        reviewer = make_reviewer(self.store, m, family_of=lambda s: SETUPS[s][1] if s in SETUPS else "trend")
+        reviewer = make_reviewer(self.store, m, policy=self.cfg["futures"].get("manager_policy", "optional"), family_of=lambda s: SETUPS[s][1] if s in SETUPS else "trend")
         return FuturesDesk(self.store, m, self.feeds[m], self.cfg, plugin=p, paper_allowed=pre == "ok",
-                           reviewer=reviewer)
+                           reviewer=reviewer, require_portfolio=True)
 
     def hourly(self, now: datetime) -> None:
         hour = now.replace(minute=0, second=0, microsecond=0)
         if now.minute < 3:
             return
+        if members := self.cfg.get("portfolio", {}).get("accounts"):
+            from .core.valuation import refresh
+            from .core.risk import RiskLimits
+            try:
+                limits = RiskLimits.load()
+            except (OSError, ValueError, ArithmeticError, TypeError, KeyError) as exc:
+                self.store.put("portfolio_assessment", dict(valid=False, cut=now.isoformat(), error=type(exc).__name__))
+            else:
+                refresh(self.store, self.data_dir / "portfolio-marks.json", members, now,
+                        self.cfg["futures"].get("valuation_max_age_seconds"), limits)
+        self.apply_broker_crosscheck(now)
         for m in FUTURES:
             key = f"cycle:{m}"
             last = self.store.get(key, {})
             if last.get("hour") == hour.isoformat():
                 continue
             try:
-                detail = self.desk(m).cycle(now)
+                detail = self.desk(m, now).cycle(now)
                 status = "ok"
             except Exception as e:
                 detail, status = f"{type(e).__name__}: {e}\n{traceback.format_exc(limit=3)}", "failed"
@@ -90,10 +103,18 @@ class Runner:
         p = self.plugins[m]
 
         def fresh(plugin, day):
-            r = self.store.db.execute("SELECT MAX(ts) FROM ibars WHERE market=? AND period='1h'", (m,)).fetchone()
-            have = datetime.fromisoformat(r[0]) if r and r[0] else None
-            ok = have is not None and datetime.now(timezone.utc) - have < timedelta(days=4)
-            return preflight.CheckResult("data_fresh", ok, f"最新小时线 {have}")
+            clock = time(8, 40) if m == "futures_cn" else time(8)
+            cut = datetime.combine(day, clock, plugin.tz).astimezone(timezone.utc)
+            previous = plugin.prev_trading_day(day)
+            missing = []
+            for product in self.cfg[m]["products"]:
+                row = self.store.db.execute(
+                    "SELECT max(ts) FROM ibars WHERE market=? AND symbol=? AND period='1h' AND ts<=?",
+                    (m, product+".c", cut.isoformat())).fetchone()
+                if not row[0] or datetime.fromisoformat(row[0]).astimezone(plugin.tz).date() < previous:
+                    missing.append(product)
+            return preflight.CheckResult("data_fresh", not missing, "缺前交易日行情：" + ",".join(missing)
+                                         if missing else "各品种行情覆盖前交易日")
 
         def run(day: date) -> str:
             rep = preflight.run(p, day, [preflight.holidays_covered, fresh, preflight.disk_free(self.data_dir, 2.0)])
@@ -102,6 +123,33 @@ class Runner:
                 raise RuntimeError("预检未通过：" + text)
             return text
         return run
+
+    def apply_broker_crosscheck(self, now: datetime) -> None:
+        """Compare the valuation file and paper book with a recorded Saxo SIM snapshot.
+
+        The snapshot is read from disk. This method does not contact Saxo and does not
+        treat the snapshot as an end-of-day confirmation.
+        """
+        spec = (self.cfg.get("portfolio") or {}).get("broker_crosscheck")
+        if not spec:
+            return
+        from .core.broker_crosscheck import apply_snapshot
+
+        def book_for(market, link):
+            return self.desk(market, now).paper_book(link["account"], link["broker_currency"], link.get("fx"))
+
+        apply_snapshot(self.store, self.data_dir, spec, now, book_for)
+
+    def statements(self, market, day):
+        import json
+        from .core.reconciliation import reconcile_day
+        folder = self.data_dir / "statements" / market / day.isoformat()
+        if not folder.is_dir() or not (files := sorted(folder.glob("*.json"))):
+            raise ValueError("缺少独立日终对账单")
+        results = [reconcile_day(self.store, market, day, json.loads(path.read_text())) for path in files]
+        if not all(row["matched"] for row in results):
+            raise ValueError("独立日终对账存在差异")
+        return f"已核对 {len(results)} 份独立账户成交流水"
 
     def jobs(self) -> list[Job]:
         cn, cx = self.plugins["futures_cn"], self.plugins["comex"]
@@ -127,7 +175,14 @@ class Runner:
                 return out
             return fn
 
-        return [
+        from .trading.equity_desk import run_day
+        equity_jobs = [Job(m + ".shadow", self.plugins[m], time(17, 5),
+                           lambda day, p=self.plugins[m]: run_day(self.store, p, day), catch_up=True)
+                       for m in ("cn_a", "hk", "us")]
+        statement_jobs = [Job(m + ".reconciliation", p, time(17, 45),
+                              lambda day, mid=m: self.statements(mid, day), catch_up=True)
+                          for m, p in self.plugins.items()]
+        return equity_jobs + statement_jobs + [
             Job("futures_cn.research", cn, time(16, 30), research("futures_cn"), catch_up=True),
             Job("comex.research", cx, time(17, 30), research("comex"), catch_up=True),
             Job("futures_cn.calendar", cn, time(8, 0), self.refresh_cn_calendar, catch_up=True),
@@ -143,6 +198,7 @@ class Runner:
         while True:
             now = datetime.now(timezone.utc)
             try:
+                self.store.put("runner_heartbeat", now.isoformat())
                 tick(self.store, jobs, now)
                 self.hourly(now)
             except Exception:
@@ -155,17 +211,19 @@ def main() -> None:
     ap.add_argument("--db", default="/opt/fanren/data/fanren.db")
     ap.add_argument("--once", action="store_true")
     a = ap.parse_args()
-    store = Store(a.db)
-    r = Runner(store, Path(a.db).parent)
-    if a.once:
-        print(r.refresh_cn_calendar(date.today()))
-        for m in FUTURES:
-            try:
-                print(m, r.desk(m).cycle())
-            except Exception as e:
-                print(m, "FAILED", type(e).__name__, e)
-        return
-    r.loop()
+    from .maintenance import engine_lock
+    with engine_lock(a.db):
+        store = Store(a.db)
+        r = Runner(store, Path(a.db).parent)
+        if a.once:
+            print(r.refresh_cn_calendar(date.today()))
+            for m in FUTURES:
+                try:
+                    print(m, r.desk(m).cycle())
+                except Exception as e:
+                    print(m, "FAILED", type(e).__name__, e)
+            return
+        r.loop()
 
 
 if __name__ == "__main__":
