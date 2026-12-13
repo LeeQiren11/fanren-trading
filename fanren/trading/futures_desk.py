@@ -34,6 +34,7 @@ from ..core.ledger import Account, LedgerError
 from ..core.matcher import Bar, Fill, Order, Reject, match_bar
 from ..core.risk import DayState, RiskLimits, check_breakers, check_order
 from ..data import futures as F
+from ..data.comex_router import Router
 from ..data.roll import RollState, must_leave, next_main
 from ..markets import load_market
 from ..markets.base import Fees, Instrument, d, round_price
@@ -64,6 +65,7 @@ class Feed:
     open_interest: Callable[[str, date], dict] = lambda product, day: {}
     # Live COMEX uses explicit delivery months. Isolated simulation feeds may supply their own symbols.
     delivery_months: dict[str, str] | None = None
+    router: Router | None = None
 
 
 def real_feed(market_id: str, cfg: dict) -> Feed:
@@ -80,6 +82,8 @@ def real_feed(market_id: str, cfg: dict) -> Feed:
 
         return Feed(sig, con, lambda product, day: F.open_interest(codes[product], day, client))
 
+    client.retries = 0  # switch providers on rate limiting instead of retrying Yahoo
+
     def ysig(product):
         return F.comex_bars(codes[product], "60m", client)
 
@@ -92,7 +96,8 @@ def real_feed(market_id: str, cfg: dict) -> Feed:
         if product not in codes or product_of(symbol) != product:
             raise ValueError(f"invalid COMEX delivery month for {product}")
         F.comex_contract_ticker(symbol, codes)
-    return Feed(ysig, ycon, delivery_months=months)
+    return Feed(ysig, ycon, delivery_months=months,
+                router=Router(lambda ticker, now: F.comex_bars(ticker, "60m", client)))
 
 
 def product_of(symbol: str) -> str:
@@ -220,14 +225,28 @@ class FuturesDesk:
             return False
         return last_bar_end < expected
 
+    def _hourly(self, symbol, now, *, signal=False):
+        if self.feed.router is None:
+            fetch = self.feed.signal_1h if signal else self.feed.contract_1h
+            return [b for b in fetch(symbol) if b.ts <= now], "feed"
+        codes = self.cfg[self.mid]["products"]
+        ticker = codes[symbol] if signal else F.comex_contract_ticker(symbol, codes)
+        expected = self.plugin.expected_bar_end(now, None if signal else self.inst(symbol))
+        series = self.series(symbol) if signal else symbol
+        previous = self.store.load_ibars(self.mid, series, "1h", limit=1)
+        last = previous[-1].ts if previous else None
+        if last is not None and expected is not None and last > expected:
+            raise F.SourceError("stored hour ahead of COMEX calendar")
+        return self.feed.router.read(ticker, now, expected, last)
+
     def refresh(self, now: datetime, rep: CycleReport) -> None:
         for p in self.products:
-            bars = [b for b in self.feed.signal_1h(p) if b.ts <= now]
+            bars, source = self._hourly(p, now, signal=True)
             if not bars or self._stale(bars[-1].ts, now, self.plugin):
                 raise StaleFeed(f"{p}: missing or stale closed signal bar")
             sym = self.series(p)
             bars = [F.IBar(sym, b.ts, b.open, b.high, b.low, b.close, b.volume, b.oi, b.trading_day) for b in bars]
-            self.store.upsert_ibars(self.mid, bars, "1h", "feed")
+            self.store.upsert_ibars(self.mid, bars, "1h", source, preserve=self.feed.router is not None)
             hourly = self._bars(sym, "1h", 800)
             four = F.cn_4h(hourly) if self.mid == "futures_cn" else F.comex_4h(hourly)
             self.store.upsert_ibars(self.mid, F.closed_only(four, now), "4h", "built")
@@ -237,11 +256,11 @@ class FuturesDesk:
         wanted.update(o["symbol"] for o in self.store.get(f"pending:{self.mid}", [])
                       if o["kind"] == "close")
         for sym in sorted(s for s in wanted if s):
-            bars = [b for b in self.feed.contract_1h(sym) if b.ts <= now]
+            bars, source = self._hourly(sym, now)
             if not bars or self._stale(bars[-1].ts, now, self.plugin, self.inst(sym)):
                 raise StaleFeed(f"{sym}: missing or stale closed contract bar")
             bars = [F.IBar(sym, b.ts, b.open, b.high, b.low, b.close, b.volume, b.oi, b.trading_day) for b in bars]
-            self.store.upsert_ibars(self.mid, bars, "1h", "feed")
+            self.store.upsert_ibars(self.mid, bars, "1h", source, preserve=self.feed.router is not None)
 
     def update_roll(self, product: str, today: date, rep: CycleReport) -> None:
         key = f"roll:{self.mid}:{product}"
@@ -866,10 +885,11 @@ class FuturesDesk:
             symbols.update(o['symbol'] for o in pending if o['kind'] == 'close')
             for symbol in sorted(symbols):
                 try:
-                    bars = [b for b in self.feed.contract_1h(symbol) if b.ts <= now]
+                    bars, source = self._hourly(symbol, now)
                     bars = [F.IBar(symbol, b.ts, b.open, b.high, b.low, b.close,
                                    b.volume, b.oi, b.trading_day) for b in bars]
-                    self.store.upsert_ibars(self.mid, bars, '1h', 'exit-recovery')
+                    self.store.upsert_ibars(self.mid, bars, '1h', 'exit-recovery' if source == 'feed' else source,
+                                            preserve=self.feed.router is not None)
                 except (F.SourceError, OSError, TimeoutError) as failure:
                     errors.append(f'{symbol}:{type(failure).__name__}')
             with self.store.tx():

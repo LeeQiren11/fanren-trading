@@ -175,19 +175,19 @@ class Store:
         return date.fromisoformat(r[0]) if r and r[0] else None
 
     # ---- intraday bars (futures) ---------------------------------------------------------
-    def upsert_ibars(self, market: str, bars: Iterable, period: str, source: str) -> int:
+    def upsert_ibars(self, market: str, bars: Iterable, period: str, source: str, *, preserve: bool = False) -> int:
         n = 0
         with self.tx() as db:
             for b in bars:
-                db.execute(
+                cur = db.execute(
                     "INSERT INTO ibars VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(market,symbol,period,ts) DO UPDATE SET"
                     " open=excluded.open, high=excluded.high, low=excluded.low, close=excluded.close,"
                     " volume=excluded.volume, oi=excluded.oi, trading_day=excluded.trading_day, n=excluded.n,"
-                    " source=excluded.source",
+                    " source=excluded.source WHERE NOT ?",
                     (market, b.symbol, period, b.ts.isoformat(), str(b.open), str(b.high), str(b.low), str(b.close),
                      int(b.volume), b.oi, b.trading_day.isoformat() if b.trading_day else None,
-                     getattr(b, "n", 1), source))
-                n += 1
+                     getattr(b, "n", 1), source, preserve))
+                n += cur.rowcount
         return n
 
     def load_ibars(self, market: str, symbol: str, period: str, since: Optional[datetime] = None,
