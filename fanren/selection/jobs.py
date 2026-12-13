@@ -36,9 +36,19 @@ def _has_data(store, market: str) -> bool:
     return store.db.execute("SELECT 1 FROM sel_listing WHERE market=? LIMIT 1", (market,)).fetchone() is not None
 
 
+def last_of_week(plugin, day: date) -> bool:
+    d = day + timedelta(days=1)
+    while d.isocalendar()[:2] == day.isocalendar()[:2]:
+        if plugin.is_trading_day(d):
+            return False
+        d += timedelta(days=1)
+    return True
+
+
 def _verdicts(store, market: str, day: date) -> dict[str, str]:
     """Latest AI verdicts for the market made in the last 10 days (written by the selection team)."""
-    v = store.get(f"selection:ai:{market}") or {}
+    from . import team
+    v = team.latest(store, market)
     if not v.get("day") or (day - date.fromisoformat(v["day"])).days > 10:
         return {}
     return {s: r["verdict"] for s, r in (v.get("names") or {}).items() if r.get("verdict") in ("pass", "half", "veto")}
@@ -89,9 +99,31 @@ def run_day(store, plugin, market: str, day: date, cfg: dict | None = None, rese
     return "；".join(out)
 
 
+def start_team(runner, market: str, day: date, spawn=None) -> str:
+    """The AI selection team, once a week on the market's last trading day of the week, in its own
+    process: its AI calls never hold up the runner loop and it can write only its own tables."""
+    if not last_of_week(runner.plugins[market], day):
+        return "不是本周最后一个交易日，AI 选股部不开会"
+    if not (runner.store.get(f"selection:scores:{market}") or {}).get("rows"):
+        return "还没有选股分数，AI 选股部不开会"
+    import subprocess
+    import sys
+    cmd = [sys.executable, "-m", "fanren.selection.team", "--db", str(runner.db_path), "--day", day.isoformat(),
+           "--market", market]
+    (spawn or (lambda c: subprocess.Popen(c, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                          start_new_session=True)))(cmd)
+    return "AI 选股部已启动（独立进程）"
+
+
 def jobs(runner) -> list[Job]:
     cfg = config.load()
-    at = time.fromisoformat(cfg.get("schedule", {}).get("filters_at", "17:20"))
-    return [Job(f"{m}.selection", runner.plugins[m], at,
-                lambda day, m=m: run_day(runner.store, runner.plugins[m], m, day), catch_up=True)
-            for m in config.MARKETS]
+    sched = cfg.get("schedule", {})
+    at = time.fromisoformat(sched.get("filters_at", "17:20"))
+    weekly = time.fromisoformat(sched.get("weekly_at", "17:40"))
+    out = []
+    for m in config.MARKETS:
+        out.append(Job(f"{m}.selection", runner.plugins[m], at,
+                       lambda day, m=m: run_day(runner.store, runner.plugins[m], m, day), catch_up=True))
+        out.append(Job(f"{m}.selection_team", runner.plugins[m], weekly,
+                       lambda day, m=m: start_team(runner, m, day), window=timedelta(hours=2)))
+    return out
