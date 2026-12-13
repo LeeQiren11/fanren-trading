@@ -46,6 +46,11 @@ def _book(store, market: str, capital: float) -> dict:
             "holdings": len(st["holdings"]), "drawdown": paper.drawdown(st), "curve": nav[-260:]}
 
 
+def _feed(store, market_id: str) -> dict:
+    v = store.get(f"selection:feed:{market_id}") or {}
+    return {k: v.get(k) for k in ("day", "ok", "disabled", "running", "lines", "error_count", "missing_fields", "queue")}
+
+
 def market(store, market_id: str, cfg: Optional[dict] = None) -> dict:
     cfg = cfg or config.load()
     mc = cfg["markets"][market_id]
@@ -56,6 +61,7 @@ def market(store, market_id: str, cfg: Optional[dict] = None) -> dict:
     return {
         "market": market_id,
         "shadow": shadow,
+        "data": _feed(store, market_id),
         "list_key": f"selection:shadow_universe:{market_id}" if shadow else f"equity_universe:{market_id}",
         "pool": {"day": pool.get("day"), "passed": pool.get("passed"), "removed": pool.get("removed", {}),
                  "review": pool.get("review", [])},

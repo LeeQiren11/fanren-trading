@@ -100,6 +100,14 @@ def check(store, now):
             issues["selection:ai_budget"] = warn
     except Exception as e:      # noqa: BLE001 - an alert check must never break the other alerts
         issues["selection:ai_budget"] = f"选股 AI 调用量检查失败 {type(e).__name__}"
+    try:            # 选股数据导入失败或停更（选股方案第 12 节）
+        from .selection import config as _sel_cfg, feeds as _sel_feeds
+        for _m in _sel_cfg.MARKETS:
+            msg = _sel_feeds.status_issue(store, _m, datetime.now(timezone.utc).date())
+            if msg:
+                issues[f"selection:feed:{_m}"] = msg
+    except Exception as e:      # noqa: BLE001
+        issues["selection:feed"] = f"选股数据导入检查失败 {type(e).__name__}"
     breach = False
     for ident, opened, delivered, resolved in store.db.execute(
             "SELECT id, opened, delivered, resolved FROM alerts"):

@@ -14,6 +14,31 @@ filters_at = "17:20"      # 每个市场本地时间，收盘后程序排雷（�
 weekly_at = "17:40"       # 每周最后一个交易日收盘后：打分 + AI 六步
 rebalance = "monthly"     # 每月最后一个交易日出换仓信号（jay 选每月）
 
+[feeds]
+# 每天收盘后的数据导入（fanren.selection.feeds，独立进程）。数据源开关在 config/research.toml：
+# sources.akshare.enabled（A 股、港股、美股行情和 A 股/港股财报），sources.edgartools.enabled + identity（美股财报）。
+at = "16:40"              # 每个市场本地时间，早于 schedule.filters_at
+minutes = 40              # 每次导入的时间上限；排队的财报、补行情留到第二天
+pace_seconds = 1.2        # 两次 AKShare 请求之间至少隔这么久（礼貌请求，免得被封）
+statements_per_day = 400  # 每天最多导入多少只股票的财报（公告高峰期排队，几天内追平）
+edgar_per_day = 300       # 每天最多更新多少家美股公司的 SEC 财报
+edgar_pace_seconds = 0.5  # SEC 规定每秒不超过 10 次，这里每秒 2 次
+us_top = 1500             # 美股只给市值前 1500 名补历史和财报（股票池取前 1000）
+us_min_mcap = 300000000   # 美股快照只存普通股且市值不低于 3 亿美元的（已在库里的照常更新），控制数据库大小
+refresh_days = 30         # 港股资料和股本多久重查一次
+repair_days = 30          # 漏了交易日时，重取最近多少天的行情
+history_since = "2015-01-01"   # 一次性补历史从哪天开始（关卡要至少 60 个月度截面）
+
+[feeds.index.cn_a]
+fn = "index_zh_daily_em"
+symbol = "sh000300"
+[feeds.index.hk]
+fn = "index_hk_daily_sina"
+symbol = "HSCI"
+[feeds.index.us]
+fn = "index_us_daily_sina"
+symbol = ".INX"
+
 [ai]
 calls_per_day = 400       # 唯一安全上限：防程序死循环或中转接口反复重试
 calls_per_week = 1500

@@ -1,6 +1,7 @@
 """Scheduler jobs for stock selection, one per equity market (方案第 9 节“节奏”).
 
-Every trading day after the close (``schedule.filters_at``):
+Every trading day after the close, first (``feeds.at``) the data import in its own process
+(``feeds.daily``), then (``schedule.filters_at``):
 * hard filters on today's data; a holding that left the pool (ST, suspension, delisting, accounting
   distress...) is sold at the close if it has a price, and replaced at the next rebalance;
 * the selection portfolio's simulated book is marked.
@@ -59,6 +60,9 @@ def run_day(store, plugin, market: str, day: date, cfg: dict | None = None, rese
     mc = cfg["markets"][market]
     if not _has_data(store, market):
         return "无选股数据：时点数据还没导入"
+    if not pit.days(store, market, day, day):
+        # without today's prices every holding would look delisted and be sold: do nothing instead
+        return "今天的行情还没导入，选股跳过（持仓不动）"
     capital = float(mc.get("capital", "1000000"))
     cost = float(mc.get("cost_bps", 20))
     pool = universe.hard_filters(store, cfg, market, day, research_only)
@@ -115,13 +119,31 @@ def start_team(runner, market: str, day: date, spawn=None) -> str:
     return "AI 选股部已启动（独立进程）"
 
 
+def start_feed(runner, market: str, day: date, spawn=None, s: dict | None = None) -> str:
+    """The daily data import, in its own process: its paced network calls never hold up the runner loop."""
+    from . import feeds
+    s = s or feeds.settings()
+    if not s["akshare"]:
+        return "AKShare 未启用（config/research.toml 的 sources.akshare.enabled），选股数据不导入"
+    import subprocess
+    import sys
+    cmd = [sys.executable, "-m", "fanren.selection.feeds", "daily", "--db", str(runner.db_path), "--market", market,
+           "--day", day.isoformat(), "--prev-day", runner.plugins[market].prev_trading_day(day).isoformat()]
+    (spawn or (lambda c: subprocess.Popen(c, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                          start_new_session=True)))(cmd)
+    return "选股数据导入已启动（独立进程）"
+
+
 def jobs(runner) -> list[Job]:
     cfg = config.load()
     sched = cfg.get("schedule", {})
     at = time.fromisoformat(sched.get("filters_at", "17:20"))
     weekly = time.fromisoformat(sched.get("weekly_at", "17:40"))
+    feed_at = time.fromisoformat((cfg.get("feeds") or {}).get("at", "16:40"))
     out = []
     for m in config.MARKETS:
+        out.append(Job(f"{m}.selection_data", runner.plugins[m], feed_at,
+                       lambda day, m=m: start_feed(runner, m, day), window=timedelta(minutes=30), catch_up=True))
         out.append(Job(f"{m}.selection", runner.plugins[m], at,
                        lambda day, m=m: run_day(runner.store, runner.plugins[m], m, day), catch_up=True))
         out.append(Job(f"{m}.selection_team", runner.plugins[m], weekly,
