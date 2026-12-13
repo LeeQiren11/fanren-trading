@@ -185,3 +185,9 @@ def test_meeting_worker_cannot_touch_trading_tables(tmp_path):
         raise AssertionError("must be denied")
     except sqlite3.DatabaseError:
         pass
+
+
+def test_selection_department_calls_are_not_desk_calls():
+    from fanren.ai import roster
+    assert roster.layer_of("cn_a", "selection:选股总监") == "meeting"
+    assert roster.layer_of("futures", "desk_bull") == "desk"

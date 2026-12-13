@@ -81,7 +81,11 @@ def layer_limits(total: int, path: Path = TEAM) -> dict:
 
 
 def layer_of(market: str, role: str) -> str:
-    """Which budget layer a call belongs to. Research, HQ and market meetings share 'meeting'."""
+    """Which budget layer a call belongs to. Research, HQ and market meetings share 'meeting'.
+    The stock-picking department (fanren/selection/team.py, roles "selection:<seat>") is research too,
+    so its weekly vetoes never use the single-product desks' share."""
+    if role.startswith("selection:"):
+        return "meeting"
     if role.startswith("recheck"):
         return "recheck"
     if market in ("research", "hq") or role.startswith(("hq_", "mpm_", "review")):
