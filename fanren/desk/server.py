@@ -110,6 +110,8 @@ def make_handler(cache: _Cache, board: saxo_feed.SaxoBoard | None = None):
                 self._saxo_details()
             elif path == "/api/health/markets":
                 self._send(snapshot.to_json(queries.market_health(cache.store)), "application/json; charset=utf-8")
+            elif path == "/api/team":
+                self._send(snapshot.to_json(queries.team_roster()), "application/json; charset=utf-8")
             elif path == "/api/reconciliation":
                 self._send(snapshot.to_json(queries.reconciliations(cache.store)), "application/json; charset=utf-8")
             elif path.startswith("/api/decisions/"):

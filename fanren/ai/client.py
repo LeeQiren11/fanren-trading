@@ -23,8 +23,32 @@ FIELDS = ("ai_base_url", "ai_model", "ai_key", "ai_daily_calls",
           "mail_host", "mail_port", "mail_user", "mail_pass", "mail_from", "mail_to")
 
 
+DEFAULT_DAILY_CALLS = 600     # team V2: a runaway guard only (normal day ~50 calls), split by layer in config/team.toml [budget]
+
+
 class AIError(RuntimeError):
     pass
+
+
+def _layer_check(db, day: str, market: str, role: str, total: int) -> None:
+    """Per-layer quota (desk meetings / morning meetings / rechecks), so a busy trading day cannot
+    starve the morning meetings and the other way round. No team file -> only the total applies."""
+    try:
+        from .roster import layer_limits, layer_of
+        limits = layer_limits(total)
+    except (OSError, ValueError, KeyError):
+        return
+    layer = layer_of(market, role)
+    cap = limits.get(layer)
+    if not cap:
+        return
+    used = sum(1 for m, r in db.execute("SELECT market, role FROM ai_calls WHERE day=?", (day,))
+               if layer_of(m, r) == layer)
+    if used >= cap:
+        raise AIError(f"今日{LAYER_ZH.get(layer, layer)} AI 额度已到上限 {cap}")
+
+
+LAYER_ZH = {"desk": "单品种会议", "meeting": "早会", "recheck": "复查"}
 
 
 def load_settings(path: Path = SECRETS) -> dict:
@@ -60,7 +84,7 @@ def public_view(s: dict) -> dict:
     mail = {k: s.get(k, "") for k in ("mail_host", "mail_port", "mail_user", "mail_from", "mail_to")}
     mail["mail_pass"] = "已填" if s.get("mail_pass") else "未填"
     return {**mail, "ai_base_url": s.get("ai_base_url", ""), "ai_model": s.get("ai_model", ""),
-            "ai_daily_calls": s.get("ai_daily_calls", "60"),
+            "ai_daily_calls": s.get("ai_daily_calls", str(DEFAULT_DAILY_CALLS)),
             "ai_key": ("已填（尾号 " + key[-4:] + "）") if len(key) >= 8 else ("已填" if key else "未填")}
 
 
@@ -95,7 +119,7 @@ class AIClient:
         """One chat call that must answer a JSON object. Raises AIError on any failure."""
         if not self.configured:
             raise AIError("AI 未配置")
-        limit = int(self.settings.get("ai_daily_calls", 60))
+        limit = int(self.settings.get("ai_daily_calls", DEFAULT_DAILY_CALLS))
         url = self.settings["ai_base_url"].rstrip("/")
         if not url.endswith("/chat/completions"):
             url += "/chat/completions"
@@ -107,6 +131,7 @@ class AIClient:
         with self.store.tx() as db:
             if db.execute("SELECT count(*) FROM ai_calls WHERE day=?", (now.date().isoformat(),)).fetchone()[0] >= limit:
                 raise AIError(f"今日 AI 调用已到上限 {limit}")
+            _layer_check(db, now.date().isoformat(), market, role, limit)
             call_id = db.execute("INSERT INTO ai_calls(ts,day,market,role,model,ok,detail) VALUES(?,?,?,?,?,0,?)",
                                  (now.isoformat(timespec="seconds"), now.date().isoformat(), market, role,
                                   self.settings["ai_model"], "等待回执")).lastrowid

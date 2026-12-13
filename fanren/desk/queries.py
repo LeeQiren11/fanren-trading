@@ -42,6 +42,12 @@ def decision(store, number):
     return dict(decision=rows[0], fills=fills, opinions=opinions, daily_statements=days, reconciliation=reconciliations(store, number))
 
 
+def team_roster():
+    """AI team roster V2 for the team network graph and the council hall (read-only)."""
+    from ..ai import roster
+    return roster.public()
+
+
 def market_health(store, now=None):
     now = now or datetime.now(timezone.utc)
     markets = {}

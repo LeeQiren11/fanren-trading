@@ -1,0 +1,185 @@
+# 凡人修仙 AI 团队编制 V2（方案文档：凡人修仙 AI 团队编制方案 V2，2026-12-13 jay 确认，用推荐默认）。
+# 操作者可改，AI 不能改。三层：总部 5 席、市场经理 4 席、15 个单品种组 × 4 个 AI 席位 = 69 个 AI 席位。
+# 每个组另有 3 个程序席位（量化检验、执行、硬风控），不调 AI，不计入 69。
+# AI 的权力只能单向收紧：放行 / 否决 / 半仓 / 暂停当天新开仓。AI 不加仓、不改止损、不改关卡、不写代码。
+
+[team]
+reviewer = "desk_meeting"     # desk_meeting = 四席位单品种会议（V2）；single_pm = 旧的一次调用投资经理
+legacy_council = false        # V1.5 的旁听议事会（4 次调用）已并入单品种会议；改 true 才继续排队
+meeting_seconds = 180         # 一次单品种会议最多等这么久，超时未发言的席位按缺席处理（结果减半）
+score_horizon_days = 7        # 席位预测 7 天后按行情打分（Brier）
+believability_window = 30     # 打分取最近 30 条已评分意见
+
+[budget]
+# jay（2026-12-13）：设计不为省调用而缩水，以系统完善、决策客观为目标。这里只是防失控的安全上限：
+# 防程序死循环或重复触发刷爆中转接口，正常一天约 50 次、忙时约 100 次，远低于上限。
+# 每天 AI 调用总上限默认 600（设置页 ai_daily_calls 可改），按层分配，防止某一层把别的层挤掉；
+# 总数调高时各层按比例放大，调低到 600 以下时不分层、只按总数限。
+total = 600
+desk = 400       # 单品种会议：多方、反方、盲点、主理人
+meeting = 150    # 总部早会、市场经理早会、AI 投研团队、复盘评分官周评
+recheck = 50     # 盲点员临近反证价复查（预留，暂未接）
+
+# ---------------------------------------------------------------------------------------- 总部
+[[hq]]
+id = "cio"
+name = "首席投资官"
+view = "上帝视角"
+power = "只能在 jay 给的上限内调低各市场的风险预算（1 或 0.5），不能调高"
+[[hq]]
+id = "macro"
+name = "宏观策略师"
+view = "上帝视角"
+power = "无，只写宏观备忘录给首席投资官和各组"
+[[hq]]
+id = "redteam"
+name = "红队总监"
+view = "看不到的"
+power = "可让某个组当天暂停新开仓或半仓，理由写进早报"
+[[hq]]
+id = "risk"
+name = "风险分析员"
+view = "中间"
+power = "无；硬风控在程序里"
+[[hq]]
+id = "review"
+name = "复盘评分官"
+view = "中间"
+power = "无；每周写席位可信度点评，权重由程序按 Brier 分数算"
+
+# ---------------------------------------------------------------------------------------- 市场经理
+[[markets]]
+id = "futures"
+name = "期货投资经理"
+members = ["futures_cn", "comex"]
+power = "可让本市场当天暂停新开仓或整体半仓"
+[[markets]]
+id = "cn_a"
+name = "A股投资经理"
+members = ["cn_a"]
+power = "可让本市场当天暂停新开仓或整体半仓"
+[[markets]]
+id = "hk"
+name = "港股投资经理"
+members = ["hk"]
+power = "可让本市场当天暂停新开仓或整体半仓"
+[[markets]]
+id = "us"
+name = "美股投资经理"
+members = ["us"]
+power = "可让本市场当天暂停新开仓或整体半仓"
+
+# ---------------------------------------------------------------------------------------- 单品种组
+# 每组 4 个 AI 席位（见 [seats]）。products 按 市场:品种 写；股票组还没有模拟盘交易，先只参加研究早会。
+[[desks]]
+id = "precious"
+name = "贵金属组"
+market = "futures"
+products = ["futures_cn:au", "futures_cn:ag", "comex:MGC", "comex:SIL"]
+[[desks]]
+id = "base_metals"
+name = "有色金属组"
+market = "futures"
+products = ["futures_cn:cu"]
+[[desks]]
+id = "index_futures"
+name = "股指期货组"
+market = "futures"
+products = ["futures_cn:IF"]
+[[desks]]
+id = "arbitrage"
+name = "跨品种套利组"
+market = "futures"
+products = []
+[[desks]]
+id = "cn_trend"
+name = "趋势龙头组"
+market = "cn_a"
+products = []
+[[desks]]
+id = "cn_value"
+name = "价值红利组"
+market = "cn_a"
+products = []
+[[desks]]
+id = "cn_rotation"
+name = "行业轮动组"
+market = "cn_a"
+products = []
+[[desks]]
+id = "cn_event"
+name = "事件驱动组"
+market = "cn_a"
+products = []
+[[desks]]
+id = "hk_tech"
+name = "恒生科技组"
+market = "hk"
+products = []
+[[desks]]
+id = "hk_dividend"
+name = "高股息组"
+market = "hk"
+products = []
+[[desks]]
+id = "hk_southbound"
+name = "南向与AH价差组"
+market = "hk"
+products = []
+[[desks]]
+id = "us_momentum"
+name = "纳指动量组"
+market = "us"
+products = []
+[[desks]]
+id = "us_quality"
+name = "标普质量价值组"
+market = "us"
+products = []
+[[desks]]
+id = "us_earnings"
+name = "财报事件组"
+market = "us"
+products = []
+[[desks]]
+id = "us_china"
+name = "中概组"
+market = "us"
+products = []
+
+# ---------------------------------------------------------------------------------------- 组内席位
+[[seats]]
+id = "bull"
+name = "多方研究员"
+view = "正面"
+power = "无；独立写最有力的看多（或顺势）理由和成功概率"
+[[seats]]
+id = "bear"
+name = "反方研究员"
+view = "反面"
+power = "无；独立写最有力的反对理由和成功概率"
+[[seats]]
+id = "blind"
+name = "盲点员"
+view = "看不到的"
+power = "事前验尸：假设已经亏损，写原因；写出具体可核对的风险时可强制半仓"
+[[seats]]
+id = "lead"
+name = "主理人"
+view = "中间"
+power = "放行 / 否决 / 半仓；先看基础胜率，再按各席位可信度加权"
+
+[[programs]]
+id = "gates"
+name = "量化检验"
+power = "八道关卡和影子观察，没过不上线"
+[[programs]]
+id = "execution"
+name = "执行"
+power = "次日开盘窗口限价，超计划价不追"
+[[programs]]
+id = "hard_risk"
+name = "硬风控"
+power = "单笔亏损上限、熔断、总敞口，AI 无权改"
+
+# 预留：论文侦察员（自主学习进化方案获批后才设立，挂在复盘评分官下，只给八道关卡起草招式，不进组会，不计入 69 席）。
