@@ -22,6 +22,8 @@ veto_review_after = 100   # 每个席位否决累计 100 次后核算
 review_days = [20, 60]    # 否决价值核算：20 和 60 个交易日后
 
 [markets.cn_a]
+capital = "1000000"      # 选股模拟账户初始资金（元），只用于模拟记账，可调
+cost_bps = 15            # 单边成本（基点）：佣金约万 1、卖出印花税 0.05%、滑点，平均到单边；关卡按双边扣
 boards = ["main", "chinext", "star"]     # 北交所先不做
 drop_smallest_share = 0.30               # 剔除市值最小 30%（壳价值，Liu-Stambaugh-Yuan）
 min_amount_20d = "50000000"              # 20 日日均成交额（元）
@@ -36,6 +38,8 @@ families = ["value", "quality", "low_risk", "sentiment"]   # 首批在本地有�
 delisted_data = true                     # 交易所退市名单可得
 
 [markets.hk]
+capital = "1000000"      # 选股模拟账户初始资金（港元），只用于模拟记账，可调
+cost_bps = 30            # 单边成本（基点）：印花税双边 0.1%、交易征费、滑点；关卡按双边扣
 universe_tag = "connect"                 # 港股通标的
 min_price = "1"                          # 剔除 1 港元以下仙股
 drop_smallest_share = 0.40
@@ -52,6 +56,8 @@ families = ["value", "quality", "low_risk", "momentum"]
 delisted_data = true
 
 [markets.us]
+capital = "150000"      # 选股模拟账户初始资金（美元），只用于模拟记账，可调
+cost_bps = 5            # 单边成本（基点）：佣金近零、SEC 费、滑点；关卡按双边扣
 top_by_mcap = 1000                       # NYSE、Nasdaq 普通股，按市值取前 1000
 min_price = "5"
 min_amount_20d = "20000000"              # 美元

@@ -183,7 +183,8 @@ class Runner:
         statement_jobs = [Job(m + ".reconciliation", p, time(17, 45),
                               lambda day, mid=m: self.statements(mid, day), catch_up=True)
                           for m, p in self.plugins.items()]
-        return equity_jobs + statement_jobs + self.research_jobs() + [
+        from .selection.jobs import jobs as selection_jobs
+        return equity_jobs + statement_jobs + self.research_jobs() + selection_jobs(self) + [
             Job("futures_cn.research", cn, time(16, 30), research("futures_cn"), catch_up=True),
             Job("comex.research", cx, time(17, 30), research("comex"), catch_up=True),
             Job("futures_cn.calendar", cn, time(8, 0), self.refresh_cn_calendar, catch_up=True),

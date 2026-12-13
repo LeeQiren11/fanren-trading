@@ -93,6 +93,13 @@ def check(store, now):
                 issues["broker:" + key] = "券商只读交叉核对未通过"
         except (ValueError, TypeError, AttributeError):
             issues["broker:" + key] = "券商只读交叉核对不可解析"
+    try:            # AI 选股部调用量接近上限（选股方案第 11 节）
+        from .selection import team as _sel_team
+        warn = _sel_team.budget_warning(store)
+        if warn:
+            issues["selection:ai_budget"] = warn
+    except Exception as e:      # noqa: BLE001 - an alert check must never break the other alerts
+        issues["selection:ai_budget"] = f"选股 AI 调用量检查失败 {type(e).__name__}"
     breach = False
     for ident, opened, delivered, resolved in store.db.execute(
             "SELECT id, opened, delivered, resolved FROM alerts"):
