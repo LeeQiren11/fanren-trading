@@ -159,6 +159,13 @@ def _demo_ai(s: Store) -> None:
                      ((now - td(minutes=200 - i * 17)).isoformat(), day.isoformat(),
                       "futures_cn" if "经理" in role or role == "主席" else "all", role, "demo-model", ok, tok,
                       "" if ok else "演示：中转接口超时"))
+    for i, (market, role, ok) in enumerate([("hq", "cio", 1), ("hq", "red", 1), ("hq", "score", 1), ("futures_cn", "pm", 1),
+                                            ("fut.metal", "bull", 1), ("fut.metal", "bear", 1), ("fut.metal", "blind", 1),
+                                            ("fut.metal", "lead", 1), ("fut.base", "bull", 1), ("fut.base", "bear", 0),
+                                            ("fut.base", "blind", 1), ("fut.base", "lead", 1)]):
+        s.db.execute("INSERT INTO ai_calls(ts,day,market,role,model,ok,tokens,detail) VALUES(?,?,?,?,?,?,?,?)",
+                     ((now - td(minutes=150 - i * 9)).isoformat(), day.isoformat(), market, role, "demo-model", ok,
+                      900 if ok else None, "演示：V2 编制席位" if ok else "演示：中转接口超时"))
     rows = [(2, "4H 团队", "vegas@4h", "au2702", 1, "进场信号", "paper",
              "论点：演示，金价沿通道上行｜反方：演示，美元走强会压金价｜反证：跌破 604 说明判断错｜信心 0.6"),
             (3, "1H 团队", "rsi_range@1h", "ag2702", -1, "AI 否决", "paper", "论点：演示，白银区间上沿做空｜反方：演示，突破概率高｜信心 0.3"),

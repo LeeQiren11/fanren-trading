@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 from ..core.portfolio import active_halt
 from ..markets import DESKS
+from . import org
 
 MARKET_ZH = {"cn_a": "A股", "hk": "港股", "us": "美股", "futures_cn": "国内期货", "comex": "COMEX"}
 GATE_CODES = ("G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8")
@@ -238,6 +239,60 @@ def alerts(store) -> list[dict]:
         store, "SELECT kind, reason, opened FROM alerts WHERE resolved IS NULL ORDER BY id DESC LIMIT 8")]
 
 
+def funnel(store, now: datetime) -> dict:
+    """Last 24 hours, from the decision log and fills: how many signals made it through each step."""
+    since = (now - timedelta(hours=24)).isoformat()
+    c: dict[str, int] = {}
+    for action, reason in _rows(store, "SELECT action, reason FROM decisions WHERE ts>=?", (since,)):
+        k = verdict(action, reason)
+        c[k] = c.get(k, 0) + 1
+    total = sum(c.values())
+    after_ai = total - c.get("veto", 0)
+    after_risk = after_ai - c.get("risk", 0) - c.get("skip", 0)
+    fills = {m: n for m, n in _rows(store, "SELECT mode, count(*) FROM fills WHERE ts>=? GROUP BY mode", (since,))}
+    return {"steps": [["进入决策日志", total], ["AI 这关之后", after_ai], ["风控这关之后", after_risk]],
+            "blocked": [["AI 否决", c.get("veto", 0)], ["风控拒绝", c.get("risk", 0)], ["跳过", c.get("skip", 0)]],
+            "reviewed": sum(c.get(k, 0) for k in ("pass", "half", "veto", "fallback")),
+            "paper_fills": fills.get("paper", 0),
+            "shadow_fills": fills.get("shadow", 0)}
+
+
+def pulse(store, now: datetime) -> list[dict]:
+    """24 hourly buckets, oldest first: decisions, AI calls and fills in each hour."""
+    start = now - timedelta(hours=24)
+    out = [{"h": (start + timedelta(hours=i + 1)).isoformat()[:13], "decisions": 0, "ai": 0, "fills": 0} for i in range(24)]
+
+    def put(ts, key):
+        try:
+            t = datetime.fromisoformat(str(ts))
+            if t.tzinfo is None:
+                t = t.replace(tzinfo=timezone.utc)
+        except ValueError:
+            return
+        sec = (t - start).total_seconds()
+        if 0 <= sec <= 24 * 3600:
+            out[min(23, int(sec // 3600))][key] += 1
+    iso = start.isoformat()
+    for (ts,) in _rows(store, "SELECT ts FROM decisions WHERE ts>=?", (iso,)):
+        put(ts, "decisions")
+    for (ts,) in _rows(store, "SELECT ts FROM ai_calls WHERE ts>=?", (iso,)):
+        put(ts, "ai")
+    for (ts,) in _rows(store, "SELECT ts FROM fills WHERE ts>=?", (iso,)):
+        put(ts, "fills")
+    return out
+
+
+def risk_reasons(store, now: datetime, days: int = 7) -> list[dict]:
+    """Why the risk program said no in the last week, most common first."""
+    since = (now - timedelta(days=days)).isoformat()
+    c: dict[str, int] = {}
+    for action, reason in _rows(store, "SELECT action, reason FROM decisions WHERE ts>=?", (since,)):
+        if verdict(action, reason) in ("risk", "skip"):
+            k = str(reason or "未写原因")[:60]
+            c[k] = c.get(k, 0) + 1
+    return [{"reason": k, "n": n} for k, n in sorted(c.items(), key=lambda x: -x[1])][:8]
+
+
 def build(store, now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     ver = verdicts(store, now)
@@ -246,4 +301,5 @@ def build(store, now: datetime | None = None) -> dict:
     return {"research": research(store), "scores": scores(store), "ideas": ideas(store), "meeting": meeting(store),
             "council": council(store), "verdicts": ver, "gates": gate_rows, "usage": use,
             "workflows": _workflows(store, now, ver, use, gate_rows), "log": event_log(store), "alerts": alerts(store),
-            "heartbeat": store.get("runner_heartbeat")}
+            "heartbeat": store.get("runner_heartbeat"), "org": org.build(store, now), "funnel": funnel(store, now),
+            "pulse": pulse(store, now), "risk_reasons": risk_reasons(store, now)}

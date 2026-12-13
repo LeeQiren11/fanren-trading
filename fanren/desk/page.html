@@ -239,6 +239,48 @@ body:not(.fx-off):not(.biz) .huge{animation:breathe 4s ease-in-out infinite}
 body.biz .flash{box-shadow:none}
 .fxlv{font:10px var(--mono)}
 @media (prefers-reduced-motion: reduce){#space{display:none}.wfline{height:0}}
+
+/* ---- round 3: geometric team network, team cards, drawer, funnel, pulse, pending panels, layout map ---- */
+.net3d{height:420px}
+.net3d .hud.r{left:auto;right:8px}
+.nlegend{display:flex;flex-wrap:wrap;gap:4px 12px;margin:6px 0 2px;font-size:11px;color:var(--dim)}
+.nlegend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:0}
+.nlegend i.hollow{background:none;border:1px solid var(--mute)}
+.tgrp{border-left:2px solid var(--c);padding:2px 0 6px 10px;margin-bottom:8px}
+.tgh{display:flex;align-items:center;gap:8px;margin-bottom:5px}.tgh b{color:var(--c)}
+.tcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:6px}
+.tcard{all:unset;cursor:pointer;display:block;border:1px solid var(--line2);border-radius:8px;padding:7px 9px;background:rgba(10,16,32,.55);transition:transform .2s,border-color .2s}
+.tcard:hover,.tcard:focus-visible{border-color:var(--c);transform:translateY(-2px)}
+.tcard b{font-size:12.5px;color:var(--ink);display:block}.tcard small{display:block;font-size:10.5px;color:var(--dim);margin-top:4px}.tcard small b{display:inline;color:var(--txt);font-size:10.5px}
+.seatdots{display:flex;align-items:center;gap:5px;margin-top:5px}
+.seatdots>i{width:9px;height:9px;border-radius:50%;border:1px solid var(--s);opacity:.55}
+.seatdots>i.on{background:var(--s);opacity:1;box-shadow:0 0 8px var(--s)}
+.seatdots .prog{display:flex;gap:3px;margin-left:auto}.seatdots .prog i{width:6px;height:6px;border:1px solid var(--mute)}.seatdots .prog i.on{background:var(--cy);border-color:var(--cy)}
+body.biz .tcard{background:var(--panel)}body.biz .seatdots>i.on{box-shadow:none}
+.drawer{position:fixed;inset:0;z-index:70;display:none;background:rgba(2,4,10,.8)}.drawer.on{display:block}
+.dpanel{position:absolute;right:0;top:0;bottom:0;width:min(760px,96vw);overflow:auto;background:var(--panel);border-left:1px solid var(--line2);padding:16px 18px;box-shadow:-20px 0 60px #000a}
+.dhd{display:flex;align-items:center;gap:10px;margin-bottom:12px}.dhd h2{margin:0;font-size:20px}.dhd .x{margin-left:auto}.dhd .dot{width:10px;height:10px}
+.dpanel h4{margin:12px 0 6px;font-size:12px;color:var(--dim)}
+.dk{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.dk>div{border:1px solid var(--line2);border-radius:8px;padding:8px 10px}
+.dk span{display:block;color:var(--dim);font-size:10.5px}.dk b{display:block;font-size:17px;margin:2px 0}.dk small{color:var(--mute);font-size:10.5px}
+.dpanel .x{all:unset;cursor:pointer;color:var(--dim);border:1px solid var(--line2);border-radius:6px;padding:3px 10px;margin-left:auto}
+.fnl .fs{display:grid;grid-template-columns:96px 1fr 36px;gap:8px;align-items:center;margin:6px 0;font-size:12px}
+.fnl .fb{height:12px;border-radius:6px;background:var(--line)}.fnl .fb i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--cy),var(--vi));animation:grow 1s ease-out both;animation-delay:calc(var(--i)*.15s)}
+.fnl b{text-align:right;font-family:var(--mono)}
+@keyframes grow{from{transform:scaleX(0);transform-origin:left}to{transform:scaleX(1);transform-origin:left}}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.pulse{display:grid;grid-template-columns:repeat(24,1fr);gap:2px;height:110px;align-items:end}
+.pulse>div{height:100%;display:flex;flex-direction:column-reverse;gap:1px;border-bottom:1px solid var(--line2)}
+.pulse i{display:block;min-height:0;border-radius:2px}.pulse i.a{background:var(--vi)}.pulse i.d{background:var(--cy)}.pulse i.f{background:var(--up)}
+.pend{display:inline-block;font-size:10px;padding:1px 7px;border-radius:9px;border:1px dashed var(--warn);color:var(--warn);margin-left:6px;font-style:normal;letter-spacing:.04em}
+.ghost{border:1px dashed var(--line2);border-radius:8px;padding:10px;color:var(--dim);font-size:12px;line-height:1.7}
+.ghost table{width:100%;margin-top:6px}.ghost td{padding:3px 6px;border-bottom:1px dashed var(--line)}
+.mapt td{vertical-align:top}.mapt td:first-child{white-space:nowrap;color:var(--ink)}
+.st-keep{color:var(--up)}.st-mod{color:var(--cy)}.st-new{color:var(--vi)}.st-drop{color:var(--mute)}.st-pend{color:var(--warn)}.st-wait{color:#c98a1a}
+.mapsum{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}.mapsum div{border:1px solid var(--line2);border-radius:8px;padding:6px 12px}.mapsum b{font-size:20px;display:block}
+.rules td{font-size:12px}
+@media (max-width:760px){.net3d{height:340px}.net3d .hud.r{display:none}.fnl .fs{grid-template-columns:80px 1fr 30px}}
+@media (prefers-reduced-motion:reduce){.fnl .fb i{animation:none}}
 </style>
 </head>
 <body>
@@ -262,6 +304,7 @@ body.biz .flash{box-shadow:none}
 <div class="ticker" id="ticker"><span class="tk"><span class="live">● LIVE</span></span></div>
 <nav id="nav"></nav>
 <main id="main"><div class="empty">读取中…</div></main>
+<div class="drawer" id="drawer"><div class="dpanel" id="dpanel" role="dialog" aria-label="小组详情"></div></div>
 <footer><span>只看不操作：行情与账务来自本机数据库，AI 面板只读取系统已经写下的记录。</span><span>Saxo 面板为券商 SIM 只读快照。</span><span>每 15 秒刷新，标签页在后台时暂停。</span></footer>
 <script>
 "use strict";
@@ -310,7 +353,7 @@ const P=(title,en,body,extra="",cls2="")=>`<section class="p ${cls2}"><i class="
 const evChips=ids=>(ids||[]).map(id=>{const e=(AI().research||{}).evidence||{};const lab=(e[id]||{}).label||"";return `<span class="ev" title="${esc(lab)}">${esc(id)}</span>`}).join("");
 
 function nav(){
-  const tabs=["总览",AI_TAB,...snap.desks.map(d=>d.name),SIM_TAB];
+  const tabs=["总览",AI_TAB,...snap.desks.map(d=>d.name),RISK_TAB,LEARN_TAB,SIM_TAB,...(snap.demo?[MAP_TAB]:[])];
   if(!tabs.includes(tab))tab="总览";
   const badge=t=>{const d=snap.desks.find(x=>x.name===t);return d?`<small>${d.open?"● 交易中":"休市"}</small>`:""};
   $("#nav").innerHTML=tabs.map(t=>`<button class="${t===tab?"on":""}" data-t="${esc(t)}">${esc(t)}${badge(t)}</button>`).join("");
@@ -395,24 +438,91 @@ function workflows(){
   return `<div class="wfwrap"><canvas class="wfline" aria-hidden="true"></canvas><div class="wf">${w.map(s=>`<div class="wfl ${esc(s.status)}"><div class="n"><span class="dot ${dot[s.status]||""}"></span>${String(s.n).padStart(2,"0")} · ${esc(s.en)}</div>
     <b class="t">${esc(s.name)}</b><div class="mx">${s.metrics.map(([k,v])=>`<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div><div class="o">→ ${esc(s.out)}</div></div>`).join("")}</div></div>`;
 }
+const ORG=()=>AI().org||{hq:[],markets:[],seats:0,live:0,program:[],seat_names:[]};
+const MKC={futures:"#e8c26a",cn_a:"#ff4d6d",hk:"#19e3ff",us:"#a46bff"};
+const SEATC={bull:"#00ffa3",bear:"#ff2e6a",blind:"#ffb020",lead:"#ffffff"};
+/* Three tiers as geometry: HQ pentagon on top, the four market managers as a square, and the
+   15 desk groups on the outer ring, each a small tetrahedron of its four seats (lead on top). */
 function netModel(){
-  const roles=Object.fromEntries(((AI().usage||{}).roles||[]).map(r=>[r.role,r]));
-  const wf=Object.fromEntries((AI().workflows||[]).map(s=>[s.en,s]));
-  const N=[["行情分析员",-1.0,-0.55,0.35,"#19e3ff","看价格与招式"],["基本面分析员",-1.0,0.45,-0.35,"#19e3ff","拆财报与公告"],
-    ["多方研究员",-0.45,-0.8,-0.25,"#00ffa3","两轮辩论"],["空方研究员",-0.45,0.8,0.25,"#ff2e6a","两轮辩论"],
-    ["研究主管",0.05,0,0,"#a46bff","裁决 · 出报告"],["投资经理",0.55,-0.6,0.3,"#e8c26a","放行/半仓/否决"],
-    ["主席",0.55,0.55,-0.3,"#a46bff","综合多方·反方·风险"],["程序风控",0.95,0.05,0.45,"#ffb020","0.4% · 熔断"],["执行器",1.25,0.1,-0.2,"#00ffa3","限价 · 不追"]];
-  const E=[[0,2],[0,3],[1,2],[1,3],[2,4],[3,4],[4,5],[5,6],[5,7],[6,7],[7,8]];
-  const live=n=>n==="程序风控"?!!AI().heartbeat&&(wf.RISK||{}).status!=="idle":n==="执行器"?(wf.EXEC||{}).status==="ok":!!roles[n];
-  const nodes=N.map(([name,x,y,z,c,d])=>{const r=roles[name];return {name,x,y,z,c,d,live:live(name),calls:r?r.calls:0,ok:r?r.ok:0}});
-  return {nodes,edges:E.map(([a,b])=>({a,b,live:nodes[a].live&&nodes[b].live}))};
+  const o=ORG(), nodes=[], edges=[], TAU=Math.PI*2;
+  const Y={hq:-1.0,pm:-.22,g:.72}, R={hq:.42,pm:.66,g:1.22};
+  const add=n=>(nodes.push(n),nodes.length-1);
+  const hq=o.hq.map((s,i)=>{const a=-Math.PI/2+i*TAU/5;return add({x:Math.cos(a)*R.hq,y:Y.hq,z:Math.sin(a)*R.hq,c:s.key==="cio"?"#e8c26a":"#a46bff",
+    live:s.live,calls:s.calls,ok:s.ok,size:s.key==="cio"?7:5.5,label:s.name,sub:s.calls?`${s.ok}/${s.calls} 次`:s.view})});
+  hq.forEach((h,i)=>edges.push({a:h,b:hq[(i+1)%hq.length]}));
+  const cio=hq[0];
+  const nG=o.markets.reduce((n,m)=>n+m.groups.length,0), step=TAU/Math.max(1,nG+o.markets.length);
+  let ang=-Math.PI/2+step/2;
+  const pms=o.markets.map((m,mi)=>{
+    const c=MKC[m.key]||"#19e3ff", span=(m.groups.length-1)*step, mid=ang+span/2;
+    const pm=add({x:Math.cos(mid)*R.pm,y:Y.pm,z:Math.sin(mid)*R.pm,c,live:m.pm.live,calls:m.pm.calls,ok:m.pm.ok,size:6,label:m.name,sub:m.pm.calls?`经理 ${m.pm.ok}/${m.pm.calls} 次`:"投资经理"});
+    if(cio!=null)edges.push({a:pm,b:cio});
+    m.groups.forEach(gp=>{
+      const cx=Math.cos(ang)*R.g, cz=Math.sin(ang)*R.g, s=.085, idx={};
+      gp.seats.forEach(st=>{
+        let p;if(st.key==="lead")p=[cx,Y.g-s*1.5,cz];
+        else{const k={bull:0,bear:1,blind:2}[st.key]||0,b=ang+k*TAU/3;p=[cx+Math.cos(b)*s,Y.g+s*.6,cz+Math.sin(b)*s]}
+        idx[st.key]=add({x:p[0],y:p[1],z:p[2],c:st.key==="lead"?c:SEATC[st.key],live:st.live,calls:st.calls,ok:st.ok,size:st.key==="lead"?3.4:2.6,
+          label:st.key==="lead"?gp.name:"",sub:""});
+      });
+      const ks=Object.keys(idx);
+      for(let i=0;i<ks.length;i++)for(let j=i+1;j<ks.length;j++)edges.push({a:idx[ks[i]],b:idx[ks[j]]});
+      if(idx.lead!=null)edges.push({a:idx.lead,b:pm});
+      ang+=step;
+    });
+    ang+=step;
+    return pm;
+  });
+  pms.forEach((p,i)=>edges.push({a:p,b:pms[(i+1)%pms.length]}));
+  edges.forEach(e=>e.live=nodes[e.a].live&&nodes[e.b].live);
+  return {nodes,edges,rings:[{y:Y.hq,r:R.hq,c:"#a46bff"},{y:Y.pm,r:R.pm,c:"#e8c26a",dash:[4,6]},{y:Y.g,r:R.g,c:"#19e3ff",dash:[2,5]}]};
 }
 function network(){
-  const m=netModel(), on=m.nodes.filter(n=>n.live).length, u=AI().usage||{};
-  const list=m.nodes.map(n=>`${esc(n.name)}${n.calls?`（${n.ok}/${n.calls}）`:""}`).join("、");
-  return `<div class="net3d"><canvas class="net3dc" role="img" aria-label="AI 团队网络：${list}"></canvas>
-    <div class="hud">在线角色 <b>${on}</b>/${m.nodes.length} · 24h 调用 <b>${esc(u.calls||0)}</b> · tokens <b>${Number(u.tokens||0).toLocaleString()}</b></div></div>
-    <div class="sub">亮起 = 过去 24 小时有这个角色的 AI 调用记录（或程序在跑）；光点 = 证据在角色之间流动，速度跟调用次数走。拖动可以转动视角。</div>`;
+  const o=ORG(), u=AI().usage||{};
+  const legend=`<span><i style="background:#e8c26a"></i>首席投资官</span><span><i style="background:#a46bff"></i>总部</span><span><i style="background:${SEATC.bull}"></i>多方</span><span><i style="background:${SEATC.bear}"></i>反方</span><span><i style="background:${SEATC.blind}"></i>盲点员</span><span><i style="background:#fff"></i>主理人</span><span><i class="hollow"></i>还没有调用记录</span>`;
+  return `<div class="net3d"><canvas class="net3dc" role="img" aria-label="AI 团队网络：总部 ${o.hq.length} 席、${o.markets.length} 位市场投资经理、${o.markets.reduce((n,m)=>n+m.groups.length,0)} 个品种小组，${o.live} 个席位过去 24 小时有调用"></canvas>
+    <div class="hud">编制 ${esc(o.version||"V2")} · <b>${esc(o.live)}</b>/${esc(o.seats)} 席在线 · 24h 调用 <b>${esc(u.calls||0)}</b></div>
+    <div class="hud r">上层 总部 5 席 · 中层 4 位投资经理 · 外环 ${o.markets.reduce((n,m)=>n+m.groups.length,0)} 个小组 × 4 席</div></div>
+    <div class="nlegend">${legend}</div>
+    <div class="sub">实心发光 = 过去 24 小时这个席位有 AI 调用记录；空心 = 还没调用过，不代表在干活。光点沿线从小组流向投资经理、再到总部。拖动可以转动。</div>`;
+}
+/* ---------- team cards + drawer (borrowed from 魔爪 团队总览) ---------- */
+function teamCards(){
+  const o=ORG();
+  if(!o.markets.length)return `<div class="empty">还没有编制数据</div>`;
+  return o.markets.map(m=>`<div class="tgrp" style="--c:${MKC[m.key]}"><div class="tgh"><b>${esc(m.name)}</b><span class="pill ${m.pm.live?"ok":""}">投资经理 ${m.pm.live?`在线 ${m.pm.ok}/${m.pm.calls}`:"无调用"}</span></div>
+    <div class="tcards">${m.groups.map(gp=>`<button class="tcard" data-g="${esc(gp.key)}"><b>${esc(gp.name)}</b>
+      <div class="seatdots">${gp.seats.map(s=>`<i class="${s.live?"on":""}" style="--s:${SEATC[s.key]==="#ffffff"?MKC[m.key]:SEATC[s.key]}" title="${esc(s.name+(s.live?` · 24h ${s.ok}/${s.calls} 次`:" · 无调用"))}"></i>`).join("")}
+        <span class="prog">${gp.program.map(p=>`<i class="${p.live?"on":""}" title="${esc((o.program.find(x=>x.key===p.key)||{}).name||p.key)}"></i>`).join("")}</span></div>
+      <small>7 天提案 <b>${esc(gp.proposals_7d)}</b> · 24h 调用 <b>${esc(gp.calls)}</b></small></button>`).join("")}</div></div>`).join("")
+    +`<div class="sub" style="margin-top:6px">四个圆点 = 多方 / 反方 / 盲点员 / 主理人；三个小方块 = 量化检验 / 执行 / 硬风控（程序，不是 AI）。期货小组的提案按合约品种归组；股票小组要等编制落地后按组记录。</div>`;
+}
+function groupDrawer(key){
+  const o=ORG();let m,gp;o.markets.forEach(x=>x.groups.forEach(y=>{if(y.key===key){m=x;gp=y}}));
+  if(!gp)return "";
+  const rows=((AI().verdicts||{}).recent||[]).filter(r=>m.key==="futures"&&groupOfSym(r.symbol)===key);
+  return `<div class="dhd"><span class="dot" style="background:${MKC[m.key]}"></span><h2>${esc(gp.name)}</h2><span class="dim">${esc(m.name)} · 投资经理${m.pm.live?"在线":"无调用"}</span><button class="x" id="dclose">关闭 ✕</button></div>
+    <div class="dk">${gp.seats.map(s=>`<div style="border-color:${s.live?SEATC[s.key]==="#ffffff"?MKC[m.key]:SEATC[s.key]:"var(--line2)"}"><span>${esc(s.name)} · ${esc(s.view)}</span><b class="${s.live?"up":"dim"}">${s.live?`${s.ok}/${s.calls}`:"无调用"}</b><small>${esc(s.power)}</small></div>`).join("")}
+      ${gp.program.map(p=>{const d=o.program.find(x=>x.key===p.key)||{};return `<div><span>${esc(d.name)} · 程序</span><b class="${p.live?"up":"dim"}">${p.live?"有记录":"无记录"}</b><small>${esc(d.duty)}</small></div>`}).join("")}</div>
+    <div class="sub" style="margin:8px 0">一份提案 4 次 AI 调用：多方、反方、盲点员各自独立写（互相看不到），主理人最后发言，按各席位过去的命中率加权。</div>
+    <h4>本组最近的决策</h4>${rows.length?`<div class="trace">${rows.map(r=>`<div class="sub">${hm(r.ts)} ${esc(r.symbol)} ${r.side==1?"多":"空"} → <b>${esc((VERD[r.verdict]||VERD.other)[0])}</b> ${esc(String(r.reason||"").split("｜")[0])}</div>`).join("")}</div>`:`<div class="empty">7 天内没有记录</div>`}`;
+}
+function groupOfSym(sym){const h=(String(sym||"").match(/^[A-Za-z]+/)||[""])[0];const T={"fut.metal":"au ag MGC SIL GC SI","fut.base":"cu al zn ni sn pb HG","fut.index":"IF IH IC IM"};
+  for(const k in T)if(T[k].split(" ").includes(h))return k;return null}
+function openDrawer(key){const d=$("#drawer");if(!d)return;$("#dpanel").innerHTML=groupDrawer(key);d.classList.add("on");const x=$("#dclose");if(x)x.onclick=()=>d.classList.remove("on")}
+/* ---------- funnel + pulse (borrowed from 魔爪 今日漏斗 / 决策脉冲) ---------- */
+function funnelPanel(){
+  const f=AI().funnel;if(!f)return `<div class="empty">没有数据</div>`;
+  const mx=Math.max(1,...f.steps.map(s=>s[1]));
+  return `<div class="fnl">${f.steps.map(([k,v],i)=>`<div class="fs"><span>${esc(k)}</span><div class="fb"><i style="width:${v/mx*100}%;--i:${i}"></i></div><b>${esc(v)}</b></div>`).join("")}</div>
+    <div class="chips">${f.blocked.map(([k,v])=>`<span class="pill ${v?"bad":""}">${esc(k)} ${esc(v)}</span>`).join("")}</div>
+    <div class="sub" style="margin-top:6px">24 小时 · AI 复核过 ${esc(f.reviewed)} 笔 · 模拟盘成交 ${esc(f.paper_fills)} 笔、影子记账 ${esc(f.shadow_fills)} 笔（成交含全部市场）</div>`;
+}
+function pulsePanel(){
+  const p=AI().pulse||[];if(!p.length)return `<div class="empty">没有数据</div>`;
+  const mx=Math.max(1,...p.map(h=>h.decisions+h.ai+h.fills));
+  return `<div class="pulse">${p.map(h=>`<div title="${esc(h.h.slice(5).replace("T"," "))} 时 · 决策 ${h.decisions} · AI ${h.ai} · 成交 ${h.fills}"><i class="a" style="height:${h.ai/mx*100}%"></i><i class="d" style="height:${h.decisions/mx*100}%"></i><i class="f" style="height:${h.fills/mx*100}%"></i></div>`).join("")}</div>
+    <div class="nlegend"><span><i style="background:var(--vi)"></i>AI 调用</span><span><i style="background:var(--cy)"></i>决策</span><span><i style="background:var(--up)"></i>成交</span><span class="dim">每格 1 小时，最右是最近一小时</span></div>`;
 }
 function marketCards(){
   const views=Object.fromEntries((((AI().research)||{}).markets||[]).map(v=>[v.market,v]));
@@ -471,8 +581,11 @@ function overview(){
   return `<section class="p sweep"><h3>驾驶舱 <em>COCKPIT · 钱包 · 今日研判 · AI 把关</em><span class="r dim">${esc(snap.mode)} · 更新 ${esc(String(snap.generated).slice(11,19))} UTC</span></h3>
       <div class="body"><div class="hero">${heroWallet()}${heroResearch()}${heroGate()}</div></div></section>
     ${P("工作流全景","WORKFLOWS · 8 个环节：情报 → 研究 → 关卡 → 签署 → 决策 → 风控 → 执行 → 复盘，复盘回到情报形成闭环",workflows(),`<span class="dim">数字都来自系统记录</span>`)}
-    <div class="g"><div class="c5">${P("AI 团队网络","谁在干活 · 证据怎么流动",network())}</div>
-      <div class="c7">${P("四个市场","点卡片进入市场页",marketCards())}</div></div>
+    <div class="g"><div class="c7">${P("AI 团队网络","三层编制 · 总部 → 投资经理 → 品种小组 · 拖动转动",network(),`<span class="dim">编制 ${esc(ORG().version||"")}</span>`)}</div>
+      <div class="c5">${P("四个市场","点卡片进入市场页",marketCards())}</div></div>
+    ${P("团队总览","15 个品种小组 · 点卡片看席位和本组决策",teamCards())}
+    <div class="g"><div class="c6">${P("今日漏斗","FUNNEL · 24 小时每一关剩多少",funnelPanel())}</div>
+      <div class="c6">${P("决策脉冲","PULSE · 24 小时 · AI 调用 / 决策 / 成交",pulsePanel())}</div></div>
     <div class="g"><div class="c7">${P("多空辩论","DEBATE · 最后一轮 + 主管裁决",debate(false),`<a href="#" class="cy" id="go_ai">看完整辩论 →</a>`)}</div>
       <div class="c5" style="display:flex">${P("系统日志","AGENT LOG · 决策 · AI 调用 · 任务 · 成交 · 告警",terminal(),"","").replace('class="p "','class="p" style="flex:1"')}</div></div>
     <div class="g"><div class="c7">${P("决策流水线","THE TRACE · 每笔提案从信号到执行一行看完",traceRows())}</div>
@@ -524,8 +637,9 @@ function evidenceList(){
 function aiTab(){
   return `${P("工作流全景","WORKFLOWS",workflows())}
     <div class="g"><div class="c7">${P("多空辩论 · 完整记录","分析员 → 多方 / 空方两轮 → 研究主管；每条结论都带证据编号，悬停看出处",debate(true))}</div>
-      <div class="c5">${P("AI 团队网络","24 小时",network())}${P("今日 AI 研判","每个市场 7 天上涨概率",AI().research?viewRows(AI().research.markets):'<div class="empty">还没有报告</div>')}</div></div>
-    <div class="g"><div class="c7">${P("议事厅","COUNCIL · 每笔模拟盘提案：多方 · 反方 · 账户风险 → 主席综合（只写意见）",council())}</div>
+      <div class="c5">${P("三层编制","V2 · 69 个 AI 席位 · 亮点 = 24 小时有调用",rosterTable())}${P("今日 AI 研判","每个市场 7 天上涨概率",AI().research?viewRows(AI().research.markets):'<div class="empty">还没有报告</div>')}</div></div>
+    ${P("AI 团队网络","三层几何 · 拖动转动",network())}
+    <div class="g"><div class="c7">${P("议事厅","COUNCIL · 现在：多方 · 反方 · 账户风险 → 主席；编制落地后：多方 · 反方 · 盲点员 → 主理人",council())}</div>
       <div class="c5">${P("AI 把关 · 7 天","放行 / 半仓 / 否决 / 风控拒绝",donut((AI().verdicts||{}).counts||{}))}${P("AI 用量","24 小时 · 按角色",usageBars())}</div></div>
     <div class="g"><div class="c4">${P("研究战绩与想法","7 天后按锚定标的打分",record())}</div>
       <div class="c4">${P("早会纪要","MORNING MEETING",`<div class="scroll">${minutes()}</div>`)}</div>
@@ -587,6 +701,127 @@ function futBlock(m){
     <div class="g"><div class="c6">${P("论点账本","只记录，不改出场",`<div class="tiles" style="margin:0 0 8px"><div class="tile"><span>反证位先到再止损</span><b class="up">${esc(ts.saw_it??0)}</b></div><div class="tile"><span>反证位到了却赚钱</span><b class="warn">${esc(ts.false_alarm??0)}</b></div><div class="tile"><span>没预见的止损</span><b class="down">${esc(ts.missed??0)}</b></div></div>${th}`,`<span class="dim">已结束 ${esc(ts.closed??0)} 笔</span>`)}</div>
       <div class="c6">${P("决策日志","DECISION LOG",f.decisions.length?`<table><tr><th>时间</th><th>团队</th><th>招式</th><th>合约</th><th>动作</th><th>账户</th><th>原因</th></tr>${f.decisions.map(x=>`<tr><td>${hm(x.ts)}</td><td>${esc(x.team)}</td><td>${esc(x.setup)}</td><td>${esc(x.symbol)} <span class="${x.side==1?"up":"down"}">${x.side==1?"多":"空"}</span></td><td>${esc(x.action)}</td><td class="sub">${esc(MODE[x.mode]||x.mode)}</td><td class="sub" title="${esc(x.reason)}">${esc(String(x.reason||"").slice(0,40))}</td></tr>`).join("")}</table>`:`<div class="empty">还没有决策记录</div>`)}</div></div>`;
 }
+/* ---------- tab: 风控与关卡 ---------- */
+const RISK_TAB="风控与关卡", LEARN_TAB="学习进化", MAP_TAB="版面地图";
+const PEND=`<i class="pend">待定 · 等你决定要不要显示</i>`;
+function riskReasons(){
+  const r=AI().risk_reasons||[];
+  if(!r.length)return `<div class="empty">7 天内风控没有拒绝或跳过</div>`;
+  const mx=Math.max(...r.map(x=>x.n));
+  return `<div class="bars">${r.map(x=>`<div class="br"><span class="wrap" title="${esc(x.reason)}">${esc(x.reason)}</span><div class="tr2"><i style="width:${x.n/mx*100}%;background:#ff7aa0"></i></div><span class="num">${esc(x.n)}</span></div>`).join("")}</div>`;
+}
+function alertsPanel(){
+  const a=AI().alerts||[], rows=[];
+  a.forEach(x=>rows.push(`<tr><td><span class="pill bad">告警</span></td><td>${esc(x.kind)}</td><td class="wrap">${esc(x.reason)}</td><td class="sub">${esc(ago(x.opened)||"")}</td></tr>`));
+  allMarkets().forEach(m=>{const h=m.health||{};
+    if(h.halt)rows.push(`<tr><td><span class="pill bad">熔断</span></td><td>${esc(m.name)}</td><td class="wrap">${esc(h.halt.reason||"")}</td><td></td></tr>`);
+    if(h.pause)rows.push(`<tr><td><span class="pill warn">暂停</span></td><td>${esc(m.name)}</td><td class="wrap">${esc(h.pause.reason||"")}</td><td></td></tr>`)});
+  return rows.length?`<table>${rows.join("")}</table>`:`<div class="empty">没有未恢复的告警、熔断或暂停</div>`;
+}
+function budgetPanel(){
+  return `<div class="bars">${allMarkets().map(m=>{const left=m.budget_left??40;return `<div class="br"><span>${esc(m.name)}</span><div class="tr2"><i style="width:${Math.max(0,Math.min(100,left/40*100))}%"></i></div><span class="num">${esc(left)}/40</span></div>`}).join("")}</div>
+    <div class="sub" style="margin-top:6px">每个市场每季度最多 40 次试验，用完要等下季度；保留集每个招式只用一次。</div>`;
+}
+function rulesPanel(){
+  const R=[["全部市场","AI 只能放行、否决或减半，不能加仓、不能改止损；每笔提案必须写论点和反方意见"],
+    ["全部市场","执行：次日开盘 30 分钟内挂限价，比计划价高 2% 就不追；错过开盘窗口不补单"],
+    ["贵金属与期货","单笔止损亏损不超过权益的 0.4%，开仓必须带止损；主力合约按持仓量换月"],
+    ["A 股","T+1：止损按隔夜最坏情况算；涨停买不进、跌停卖不出（回测同样模拟）；整手 100 股；只做多"],
+    ["港股 / 美股","按各自交易时段和费用；中概与 AH 价差由对应小组负责"],
+    ["规则修改","风控额度、熔断、关卡标准只有你能改；改阈值要换名重新过关"]];
+  return `<table class="rules">${R.map(([k,v])=>`<tr><td><b>${esc(k)}</b></td><td class="wrap">${esc(v)}</td></tr>`).join("")}</table><div class="sub" style="margin-top:6px">来自开发手册的系统规则，不是实时数据。</div>`;
+}
+function riskTab(){
+  return `<div class="g"><div class="c7">${P("八道关卡","GATES · 每个招式的过关情况",gateMatrix())}</div>
+      <div class="c5">${P("风控拒绝原因","7 天 · 程序风控为什么说不",riskReasons())}${P("告警 · 熔断 · 暂停","没恢复的都在这里",alertsPanel())}</div></div>
+    <div class="g"><div class="c7">${P("决策流水线","THE TRACE · 信号 → 投资经理 → 风控 → 执行",traceRows())}</div>
+      <div class="c5">${P("试验预算","BUDGET · 本季度剩余",budgetPanel())}${P("硬规则","AI 改不了",rulesPanel())}</div></div>
+    <div class="g"><div class="c6">${P("今日漏斗","FUNNEL · 24 小时每一关剩多少",funnelPanel())}</div>
+      <div class="c6">${P("R 倍数",`每笔盈亏 ÷ 初始风险 <i class="pend" style="border-color:#c98a1a;color:#c98a1a">待接数据</i>`,`<div class="ghost">要每笔成交记下开仓时的止损距离，才能算出赚到几份风险。期货持仓已经有止损价，接上平仓记录后就能显示；长期为负的招式会交给知识库判为糟粕。</div>`)}</div></div>`;
+}
+/* ---------- tab: 学习进化（大多待定） ---------- */
+function sourceHealth(){
+  const w=(AI().workflows||[]).find(s=>s.en==="INTEL");
+  return w?`<div class="mx" style="display:flex;gap:14px;flex-wrap:wrap">${w.metrics.map(([k,v])=>`<div><span class="dim" style="font-size:11px">${esc(k)}</span><b style="display:block">${esc(v)}</b></div>`).join("")}</div>`:`<div class="empty">没有数据源记录</div>`;
+}
+function learnTab(){
+  const ghost=(t,body)=>`<div class="ghost">${body}</div>`;
+  return `<div class="sub" style="margin-bottom:10px">这一页的大部分面板来自「自主学习进化与数据清洗」方案。你还没决定要不要在交易台上显示，所以先留好位置、写清楚会显示什么，不放任何编出来的数字。</div>
+    <div class="g"><div class="c6">${P("学习雷达","LEARNING · 想法 → 八道关卡",record())}</div>
+      <div class="c6">${P("数据源状态","今天抓了多少、失败多少（真实记录）",sourceHealth())}
+        ${P("来源可信度",`SOURCES ${PEND}`,ghost("",`每个来源一个分数，起点按等级：A 官方 0.8、B 期刊与机构 0.6、C 媒体与预印本 0.5、D 博主 0.4；之后按它说过的话事后对不对更新。<table><tr><td>来源</td><td>等级</td><td>可信度</td><td>近 20 条命中</td><td>状态</td></tr><tr><td colspan="5" class="dim">接上数据后每个来源一行；降到 D 以下停抓</td></tr></table>`))}</div></div>
+    <div class="g"><div class="c6">${P("数据质检站",`QC · A/B/Q/X 质量标记 ${PEND}`,ghost("",`<table><tr><td><b class="up">A 可交易</b></td><td>全部检查通过，主备两源一致 → 能开仓</td></tr><tr><td><b class="cy">B 只研究</b></td><td>降级源或两源对不上 → 不能开仓，平仓照常</td></tr><tr><td><b class="warn">Q 待确认</b></td><td>跳变或尖刺，等下一根 K 线</td></tr><tr><td><b class="down">X 坏数据</b></td><td>进隔离区，只给人看</td></tr></table><div style="margin-top:6px">会显示：各市场今天 A/B/Q/X 各多少根、隔离区最近 10 条和原因、被修订过的 K 线。</div>`))}</div>
+      <div class="c6">${P("退役记录",`RETIRED ${PEND}`,ghost("",`上线后每天对比模拟盘和回测，触发任一条就退回影子（方案里的建议值，等你定）：<table><tr><td>模拟盘回撤</td><td>超过回测最大回撤 1.5 倍</td></tr><tr><td>最近 20 笔平均收益</td><td>小于 0 且 t 值低于 -1</td></tr><tr><td>信号一致率</td><td>低于 80%</td></tr><tr><td>实际滑点</td><td>连续 2 周超过成本模型 2 倍</td></tr><tr><td>累计偏离（CUSUM）</td><td>越过 3 个标准差</td></tr></table><div style="margin-top:6px">会显示：退役的招式、触发了哪一条、退役日期；退役的不能原名复活。</div>`))}</div></div>
+    <div class="g"><div class="c4">${P("知识库",`精华与糟粕 ${PEND}`,ghost("",`小模式由代码按证据打分：分数 =（支持 + 1）÷（支持 + 反对 + 2）。证据够 3 条且 ≥ 0.6 为精华，够 4 条且 &lt; 0.25 为糟粕。原则每周由 AI 改写，必须引用小模式。`))}</div>
+      <div class="c4">${P("实盘对回测",`LIVE vs BACKTEST ${PEND}`,ghost("",`每个上线招式一条线：模拟盘实际收益叠在同期回放收益上，偏离越大越接近退役线。`))}</div>
+      <div class="c4">${P("机构展望 · 新闻池",`INTEL ${PEND}`,ghost("",`机构官网公开版观点，每条附原文句子；新闻每小时一批，去重后打标签，事后回填市场反应。只作背景，不触发开仓。`))}</div></div>`;
+}
+/* ---------- tab: 版面地图（只在演示里显示） ---------- */
+const MAPROWS=[
+ ["顶栏指标","改造","四市场版：系统心跳、开市数、AI 调用、7 天把关、告警；情绪温度待接"],
+ ["行情跑马灯","保留","四市场权益、投研结论、主力合约、最新决策"],
+ ["AI 团队网络","改造","按 V2 编制做成三层几何 3D：总部五边形、4 位投资经理、15 个小组四面体；空心 = 没有调用"],
+ ["团队总览 + 团队抽屉","改造","15 个品种小组卡片，点开看 4 个 AI 席位、3 个程序席位和本组决策"],
+ ["工作流全景 / 流水线","保留","8 个环节合成一条传送带，复盘回到情报"],
+ ["钱包 / 盈亏英雄区","改造","按币种分开记，人民币、港币、美元不相加"],
+ ["累计盈亏 · 逐日 · 分账本","改造","每个市场一条权益曲线，阴影是回撤"],
+ ["账户","改造","并进每个市场页"],
+ ["决策脉冲","保留","24 小时每小时的决策、AI 调用、成交"],
+ ["今日漏斗与对账","保留","漏斗放总览和风控页；对账（净仓对保护量）在期货块"],
+ ["决策流水线 / 决策流 / 交易申请","保留","一行看完：信号 → 投资经理 → 风控 → 执行"],
+ ["系统日志","保留","决策、AI 调用、任务、成交、告警合在一起"],
+ ["研究部","保留","分析员 → 多空两轮 → 研究主管裁决，每条带证据编号"],
+ ["前瞻研判","保留","每个市场 7 天上涨概率，7 天后打分（命中率、Brier）"],
+ ["会议纪要","保留","早会纪要"],
+ ["多空委员会","改造","议事厅；编制落地后换成 多方 · 反方 · 盲点员 · 主理人"],
+ ["基金团队（组织与额度）","改造","AI 工作台里的三层编制表；今日额度等首席投资官上线"],
+ ["关卡与优势","改造","八道关卡 + 每市场每季度 40 次试验预算，放风控与关卡页"],
+ ["排行榜","改造","小组排行（收益 ÷ 回撤），等各组有成交"],
+ ["套利组","改造","期货跨品种套利组、港股 AH 价差组，等小组上线"],
+ ["学习雷达","改造","规则想法队列（已有）；论文侦察等数据清洗方案"],
+ ["商务版主题","保留","霓虹 / 商务一键切换"],
+ ["动效开关","改造","高 / 低 / 关三档，手机和低配电脑自动降档"],
+ ["K 线图（进出场、止损）","待接","K 线数据已有，下一步把进出场画上去"],
+ ["R 倍数","待接","要每笔记下初始风险"],
+ ["波动率预测","待接","期货改用 ATR 分档，可由 K 线算"],
+ ["短线信号梯","待接","期货 1H 组信号打分"],
+ ["拥挤度梯","待接","改成期货持仓量和基差，要接持仓数据"],
+ ["交易品种热力","待接","四市场品种池涨跌，要接行情快照"],
+ ["数据质检站","待定","A/B/Q/X 质量标记、隔离区，等你定数据清洗方案"],
+ ["市场情报（新闻池、情绪温度）","待定","新闻池等数据清洗；情绪温度要先把每天结果入库"],
+ ["机构年度展望","待定","数据清洗方案第 6 步"],
+ ["知识库","待定","精华与糟粕，数据清洗方案第 3 步"],
+ ["进化与复盘","待定","并进学习进化页，含退役记录"],
+ ["模式记忆","待定","凡人修仙还没有这个模块"],
+ ["爆仓漩涡 / 爆仓连锁强度","不搬","币圈永续特有的数据"],
+ ["影子跟单（外部带单员）","不搬","股票和期货没有公开带单数据；改看自己招式的影子观察 7 天"],
+ ["控制（暂停、紧急平仓）","不搬","交易台保持只读，操作走服务器命令，网页被盗也下不了单"],
+ ["四个市场 + 市场页","新增","开市状态、预检、换月、本市场关卡和决策"],
+ ["风控与关卡页","新增","拒绝原因、告警熔断、试验预算、硬规则"],
+ ["学习进化页","新增","数据源状态、来源可信度、质检、退役、知识库的位置"],
+ ["论点账本","新增","每个持仓写明什么价格说明判断错了"],
+ ["AI 用量","新增","按角色的调用次数、成功率、tokens"],
+ ["Saxo 模拟账户","新增","券商 SIM 只读快照"],
+ ["还没有真实数据的面板","新增","诚实列出哪些面板还空着、为什么"],
+ ["实盘对回测","新增","成熟量化产品的常见做法，也是退役的依据（待定）"]];
+function mapTab(){
+  const K={"保留":"keep","改造":"mod","新增":"new","不搬":"drop","待定":"pend","待接":"wait"};
+  const n={};MAPROWS.forEach(r=>n[r[1]]=(n[r[1]]||0)+1);
+  return P("版面地图","魔爪 36 个面板 + 顶栏 / 抽屉 / 控制区，逐个决定去留（这一页只在演示预览里出现）",
+    `<div class="mapsum">${Object.keys(K).map(k=>`<div><span class="st-${K[k]}">${k}</span><b>${n[k]||0}</b></div>`).join("")}</div>
+     <table class="mapt">${MAPROWS.map(([a,b,c])=>`<tr><td>${esc(a)}</td><td><b class="st-${K[b]}">${esc(b)}</b></td><td class="wrap">${esc(c)}</td></tr>`).join("")}</table>`);
+}
+/* ---------- AI 工作台: three-tier roster table ---------- */
+function rosterTable(){
+  const o=ORG();if(!o.hq.length)return `<div class="empty">还没有编制数据</div>`;
+  const dot=s=>`<span class="dot ${s.live?"ok":""}"></span>`;
+  return `<table><tr><th colspan="3">总部 ${o.hq.length} 席</th></tr>${o.hq.map(s=>`<tr><td>${dot(s)}<b>${esc(s.name)}</b></td><td>${esc(s.view)}</td><td class="sub wrap">${esc(s.duty)}${s.calls?` · 24h ${s.ok}/${s.calls}`:""}</td></tr>`).join("")}
+    <tr><th colspan="3">市场层 ${o.markets.length} 席 + 品种小组 ${o.markets.reduce((n,m)=>n+m.groups.length,0)} 组 × 4 席</th></tr>
+    ${o.markets.map(m=>`<tr><td>${dot(m.pm)}<b style="color:${MKC[m.key]}">${esc(m.name)}</b> 投资经理</td><td>${m.groups.length} 组</td><td class="sub wrap">${m.groups.map(g=>esc(g.name)).join("、")}</td></tr>`).join("")}</table>
+    <div class="sub" style="margin-top:6px">每组：${o.seat_names.map(s=>`${esc(s.name)}（${esc(s.view)}）`).join("、")}；另有 ${o.program.map(p=>esc(p.name)).join("、")} 三个程序席位。合计 ${esc(o.seats)} 个 AI 席位，小组只在有提案时开会。席位名单等编制那边落地后以它为准。</div>`;
+}
+(()=>{const d=document.getElementById("drawer");if(!d)return;d.addEventListener("click",e=>{if(e.target===d)d.classList.remove("on")});
+  document.addEventListener("keydown",e=>{if(e.key==="Escape")d.classList.remove("on")})})();
 const ASSETS=[["ContractFutures","期货"],["Stock","股票"],["Etf","ETF"],["StockOption","股票期权"],["FuturesOption","期货期权"],["FxSpot","外汇"],["CfdOnStock","股票差价合约"],["Bond","债券"]];
 const REL={trusted:"可信",conditional:"有条件",impaired:"受损"};
 const assetName=a=>{const hit=ASSETS.find(([v])=>v===a);return hit?hit[1]:(a||"")};
@@ -722,7 +957,7 @@ async function querySim(){
 /* ===================== FX engine: 3D space, 3D team network, data conveyor ===================== */
 const FX=(()=>{
   let level=fxLevel, raf=0, last=0, warp=0, model=null, wfStat=[];
-  let rotY=0.6, rotX=-0.22, drag=null, autoSpin=true;
+  let rotY=0.35, rotX=-0.4, drag=null, autoSpin=true;
   const PH=()=>document.body.classList.contains("biz");
   const dpr=()=>Math.min(window.devicePixelRatio||1, level==="hi"?1.75:1.15);
   function fit(cv){
@@ -772,67 +1007,77 @@ const FX=(()=>{
     }
     warp*=Math.pow(0.9985,dt);
   }
-  /* ---------- 3D AI team network ---------- */
+  /* ---------- 3D AI team network: three tiers as clean geometry ---------- */
   const packets=new Map(); // edge index -> [{t,spd}]
-  let sphere=null;
-  function shell(){if(sphere)return sphere;sphere=[];const n=110;for(let i=0;i<n;i++){const y=1-2*(i+.5)/n,r=Math.sqrt(1-y*y),a=i*2.39996;sphere.push([Math.cos(a)*r*1.75,y*1.25,Math.sin(a)*r*1.75])}return sphere}
   function proj(p,w,h){
     const [x0,y0,z0]=p, cy=Math.cos(rotY), sy=Math.sin(rotY), cx=Math.cos(rotX), sx=Math.sin(rotX);
     const x1=x0*cy-z0*sy, z1=x0*sy+z0*cy, y1=y0*cx-z1*sx, z2=y0*sx+z1*cx;
-    const S=Math.min(w*.36,h*.5), d=3.2, k=d/(d+z2);
-    return {x:w/2+x1*S*k, y:h/2+y1*S*k, k, z:z2};
+    const S=Math.min(w*.4,h*.46), d=3.6, k=d/(d+z2);
+    return {x:w/2+x1*S*k, y:h*.5+y1*S*k, k, z:z2};
+  }
+  function ring(g,w,h,y,r,col,alpha,dash,t){
+    g.strokeStyle=col;g.globalAlpha=alpha;g.lineWidth=1;if(dash)g.setLineDash(dash);
+    if(dash)g.lineDashOffset=-t*.01;
+    g.beginPath();for(let i=0;i<=72;i++){const a=i/72*Math.PI*2;const q=proj([Math.cos(a)*r,y,Math.sin(a)*r],w,h);i?g.lineTo(q.x,q.y):g.moveTo(q.x,q.y)}
+    g.stroke();g.setLineDash([]);g.globalAlpha=1;
   }
   function drawNet(cv,t,dt){
     const f=fit(cv);if(!f||!model)return;const [g,w,h]=f, biz=PH(), glow=!biz&&level!=="off";
     g.clearRect(0,0,w,h);
-    const pos=model.nodes.map(n=>[n.x-.12,n.y,n.z]);
-    // lattice shell
-    g.fillStyle=biz?"rgba(255,255,255,.18)":"rgba(25,227,255,.35)";
-    for(const p of shell()){const q=proj(p,w,h);g.globalAlpha=Math.max(.05,Math.min(.6,(1.6-q.z)/3));g.fillRect(q.x,q.y,1.3*q.k,1.3*q.k)}
-    g.globalAlpha=1;
-    // orbit ring around the research head
-    const head=pos[4];g.strokeStyle=biz?"rgba(255,255,255,.25)":"rgba(164,107,255,.55)";g.lineWidth=1;g.beginPath();
-    for(let i=0;i<=48;i++){const a=i/48*Math.PI*2+t*.0004;const q=proj([head[0]+Math.cos(a)*.32,head[1]+Math.sin(a)*.08,head[2]+Math.sin(a)*.32],w,h);i?g.lineTo(q.x,q.y):g.moveTo(q.x,q.y)}
-    g.stroke();
-    const P=pos.map(p=>proj(p,w,h));
-    // edges
-    model.edges.forEach((e,i)=>{
-      const A=P[e.a],B=P[e.b],ca=model.nodes[e.a].c;
-      g.strokeStyle=e.live?ca:(biz?"#333":"#1a3350");g.globalAlpha=e.live?.55:.5;g.lineWidth=e.live?1.4*(A.k+B.k)/2:1;
-      if(glow&&e.live){g.shadowColor=ca;g.shadowBlur=8}
+    const dim=biz?"#3a3a3a":"#1b2b44";
+    // guide geometry: one ring per tier and the central axis
+    for(const r of model.rings)ring(g,w,h,r.y,r.r,biz?"#666":r.c,biz?.35:.45,r.dash,t);
+    const top=proj([0,model.rings[0].y-.28,0],w,h), bot=proj([0,model.rings[model.rings.length-1].y+.12,0],w,h);
+    g.strokeStyle=biz?"#555":"#19e3ff";g.globalAlpha=.25;g.setLineDash([2,6]);g.beginPath();g.moveTo(top.x,top.y);g.lineTo(bot.x,bot.y);g.stroke();g.setLineDash([]);g.globalAlpha=1;
+    const P=model.nodes.map(n=>proj([n.x,n.y,n.z],w,h));
+    // edges, far first so near lines sit on top
+    const eo=model.edges.map((e,i)=>i).sort((i,j)=>(P[model.edges[j].a].z+P[model.edges[j].b].z)-(P[model.edges[i].a].z+P[model.edges[i].b].z));
+    for(const i of eo){
+      const e=model.edges[i],A=P[e.a],B=P[e.b],ca=model.nodes[e.a].c, depth=Math.max(.25,Math.min(1,(1.9-(A.z+B.z)/2)/2.4));
+      g.strokeStyle=e.live?ca:dim;g.globalAlpha=(e.live?.7:.55)*depth;g.lineWidth=(e.live?1.3:.8)*(A.k+B.k)/2;
+      if(glow&&e.live&&level==="hi"){g.shadowColor=ca;g.shadowBlur=6}
       g.beginPath();g.moveTo(A.x,A.y);g.lineTo(B.x,B.y);g.stroke();g.shadowBlur=0;g.globalAlpha=1;
-      // packets: comets with tails, rate grows with calls
-      if(!e.live)return;
+      if(!e.live||level==="off")continue;
       let L=packets.get(i);if(!L){L=[];packets.set(i,L)}
       const busy=model.nodes[e.a].calls+model.nodes[e.b].calls;
-      const rate=(0.0006+Math.log1p(busy)*0.0005)*(1+warp*4)*(level==="lo"?.6:1);
-      if(level!=="off"&&Math.random()<rate*dt&&L.length<6)L.push({t:0,spd:0.00035+Math.random()*0.00035});
+      const rate=(0.0004+Math.log1p(busy)*0.00035)*(1+warp*4)*(level==="lo"?.5:1);
+      if(Math.random()<rate*dt&&L.length<4)L.push({t:0,spd:0.0004+Math.random()*0.0003});
       for(const p of L){p.t+=p.spd*dt*(1+warp*3)}
       while(L.length&&L[0].t>=1)L.shift();
+      const tail=level==="hi"?6:3;
       for(const p of L){
-        for(let k=0;k<7;k++){const tt=p.t-k*0.022;if(tt<0)break;
+        for(let k=0;k<tail;k++){const tt=p.t-k*0.025;if(tt<0)break;
           const x=A.x+(B.x-A.x)*tt,y=A.y+(B.y-A.y)*tt;
-          g.globalAlpha=(1-k/7)*.95;g.fillStyle=k?ca:"#fff";const r=(k?2.2:2.8)*(A.k+B.k)/2*(1-k/9);
+          g.globalAlpha=(1-k/tail)*.95*depth;g.fillStyle=k?ca:"#fff";const r=(k?1.8:2.4)*(A.k+B.k)/2*(1-k/(tail+2));
           g.beginPath();g.arc(x,y,r,0,7);g.fill()}
         g.globalAlpha=1;
       }
-    });
+    }
     // nodes, far first
     const order=model.nodes.map((n,i)=>i).sort((a,b)=>P[b].z-P[a].z);
     for(const i of order){
-      const n=model.nodes[i],q=P[i],r=(n.live?9:6)*q.k, col=n.live?n.c:(biz?"#555":"#2a3a52");
-      if(n.live&&level!=="off"){const ph=(t*.0012+i*.7)%1;g.strokeStyle=n.c;g.globalAlpha=(1-ph)*.7;g.lineWidth=1.2;g.beginPath();g.arc(q.x,q.y,r+ph*18*q.k,0,7);g.stroke();g.globalAlpha=1}
-      const gr=g.createRadialGradient(q.x-r*.35,q.y-r*.35,r*.1,q.x,q.y,r);
-      gr.addColorStop(0,"#fff");gr.addColorStop(.35,col);gr.addColorStop(1,biz?"#111":"#04060c");
-      if(glow&&n.live){g.shadowColor=n.c;g.shadowBlur=18}
-      g.fillStyle=gr;g.beginPath();g.arc(q.x,q.y,r,0,7);g.fill();g.shadowBlur=0;
-      g.textAlign="center";g.font=`700 ${Math.round(11*Math.min(1.15,q.k))}px system-ui,sans-serif`;
-      g.fillStyle=n.live?(biz?"#fff":n.c):"#5a6b82";g.fillText(n.name,q.x,q.y-r-6);
-      g.font=`${Math.round(9.5*Math.min(1.1,q.k))}px ui-monospace,monospace`;g.fillStyle=biz?"#999":"#7d8ea8";
-      g.fillText(n.calls?`${n.ok}/${n.calls} 次${n.calls>n.ok?" ✕"+(n.calls-n.ok):""}`:n.d,q.x,q.y+r+12);
+      const n=model.nodes[i],q=P[i],r=n.size*q.k, col=n.live?n.c:(biz?"#4a4a4a":"#24344d"), depth=Math.max(.35,Math.min(1,(1.9-q.z)/2.4));
+      if(n.live&&level!=="off"&&n.size>=5){const ph=(t*.001+i*.37)%1;g.strokeStyle=n.c;g.globalAlpha=(1-ph)*.6*depth;g.lineWidth=1;g.beginPath();g.arc(q.x,q.y,r+ph*14*q.k,0,7);g.stroke();g.globalAlpha=1}
+      g.globalAlpha=depth;
+      if(n.live){
+        const gr=g.createRadialGradient(q.x-r*.35,q.y-r*.35,r*.1,q.x,q.y,r);
+        gr.addColorStop(0,"#fff");gr.addColorStop(.4,col);gr.addColorStop(1,biz?"#111":"#04060c");
+        if(glow&&level==="hi"){g.shadowColor=n.c;g.shadowBlur=14}
+        g.fillStyle=gr;g.beginPath();g.arc(q.x,q.y,r,0,7);g.fill();g.shadowBlur=0;
+      }else{ // dark seat: a hollow outline, so nobody reads it as working
+        g.fillStyle=biz?"#1a1a1a":"#070b14";g.strokeStyle=col;g.lineWidth=1;g.beginPath();g.arc(q.x,q.y,Math.max(1.6,r*.8),0,7);g.fill();g.stroke();
+      }
+      g.globalAlpha=1;
+      if(n.label&&(n.size>=5||(level==="hi"&&q.z<.2))){
+        g.textAlign="center";g.font=`${n.size>=5?700:500} ${Math.round((n.size>=5?11:9.5)*Math.min(1.15,q.k))}px system-ui,sans-serif`;
+        g.globalAlpha=n.size>=5?1:Math.max(.3,depth*.9);
+        g.fillStyle=n.live?(biz?"#fff":n.c):(biz?"#888":"#6a7d98");g.fillText(n.label,q.x,q.y-r-5);
+        if(n.sub&&n.size>=5){g.font=`${Math.round(9*Math.min(1.1,q.k))}px ui-monospace,monospace`;g.fillStyle=biz?"#999":"#7d8ea8";g.fillText(n.sub,q.x,q.y+r+11)}
+        g.globalAlpha=1;
+      }
     }
     g.textAlign="start";
-    if(autoSpin&&!drag&&level!=="off")rotY+=0.00012*dt;
+    if(autoSpin&&!drag&&level!=="off")rotY+=0.00009*dt;
   }
   /* ---------- workflow conveyor: packets run through the 8 stages ---------- */
   const conv=[];
@@ -926,7 +1171,8 @@ function render(){
   if(!snap)return;
   nav();header();ticker();
   const d=snap.desks.find(x=>x.name===tab);
-  $("#main").innerHTML=tab===SIM_TAB?renderSim():tab===AI_TAB?aiTab():d?d.markets.map(marketBlock).join(""):overview();
+  $("#main").innerHTML=tab===SIM_TAB?renderSim():tab===AI_TAB?aiTab():tab===RISK_TAB?riskTab():tab===LEARN_TAB?learnTab():tab===MAP_TAB?mapTab():d?d.markets.map(marketBlock).join(""):overview();
+  document.querySelectorAll(".tcard[data-g]").forEach(c=>c.onclick=()=>openDrawer(c.dataset.g));
   document.querySelectorAll(".mc[data-desk]").forEach(c=>c.onclick=()=>go(c.dataset.desk));
   const ga=$("#go_ai");if(ga)ga.onclick=e=>{e.preventDefault();go(AI_TAB)};
   wireSim();
