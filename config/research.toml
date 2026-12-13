@@ -6,6 +6,8 @@ desk_at = "06:30"
 team_at = "07:00"        # 总部与市场经理早会（AI 团队 V2），在投研报告之后、早会之前
 meeting_at = "07:20"
 score_at = "16:00"       # 程序给各席位 7 天前的意见打分（不调 AI）
+rules_watch_at = "06:00"   # 程序检查规则库里的先兆信号（不调 AI），预警进早报
+rules_weekly_at = "09:00"  # 规则组每周六的深度专题（独立进程），按自然日，不看交易日历
 
 # 每个市场的观察标的（研究专用数据，存放在 period=research_day，不进交易账本）。
 # anchor 用来给报告 7 天后打分：方向是否命中、上涨概率的 Brier 分数。
@@ -40,6 +42,26 @@ licence = "MIT（数据来自 SEC EDGAR，需填写 identity）"
 enabled = false
 research_only = true
 identity = ""            # SEC 要求的联系人标识，由操作者填写，不写进代码
+
+# 世界体系规则研究组（研究中心）：每周专题数，以及事件研究用的长历史日线。
+# 长历史只用于研究（research_bars），绝不进交易信号；yfinance 打开后才会拉。
+[rules]
+topics_per_week = 3
+history = [
+  { market = "world", symbol = "WTI", ticker = "CL=F", name = "WTI 原油" },
+  { market = "world", symbol = "BRENT", ticker = "BZ=F", name = "布伦特原油" },
+  { market = "world", symbol = "GOLD", ticker = "GC=F", name = "黄金" },
+  { market = "world", symbol = "SILVER", ticker = "SI=F", name = "白银" },
+  { market = "world", symbol = "COPPER", ticker = "HG=F", name = "铜" },
+  { market = "world", symbol = "DXY", ticker = "DX-Y.NYB", name = "美元指数" },
+  { market = "world", symbol = "VIX", ticker = "^VIX", name = "恐慌指数" },
+  { market = "world", symbol = "UST10Y", ticker = "^TNX", name = "美国 10 年期国债收益率" },
+  { market = "world", symbol = "SPX", ticker = "^GSPC", name = "标普 500" },
+  { market = "world", symbol = "NDX", ticker = "^NDX", name = "纳斯达克 100" },
+  { market = "world", symbol = "HSI", ticker = "^HSI", name = "恒生指数" },
+  { market = "world", symbol = "CSI300", ticker = "000300.SS", name = "沪深 300" },
+  { market = "world", symbol = "USDCNH", ticker = "CNH=X", name = "美元兑离岸人民币" },
+]
 
 [outputs]
 # 早会记录、学习资料、早报邮件、X 推文串里的一条。

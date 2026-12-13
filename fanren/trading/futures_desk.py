@@ -259,6 +259,8 @@ class FuturesDesk:
         # One action per strategy, account, instrument and signal cut; never use wall clock or queue index.
         identity = [self.mid, *(order[k] for k in ('mode', 'tag', 'setup', 'symbol', 'kind', 'side')),
                     datetime.fromisoformat(order['after']).astimezone(timezone.utc).isoformat()]
+        if order.get('event'):                    # a level-5 event cut: one action per event
+            identity.append(order['event'])
         return hashlib.sha256(json.dumps(identity, separators=(',', ':')).encode()).hexdigest()
 
     def _queue(self, order: dict, now: datetime | None = None) -> None:
@@ -268,6 +270,13 @@ class FuturesDesk:
             if self.store.get(key) is not None:
                 return
             pend = self.store.get(f'pending:{self.mid}', [])
+            if order["mode"] == "paper" and order["kind"] == "open":
+                blocked = self.event_blocker(order["symbol"], now or datetime.fromisoformat(order["after"]))
+                if blocked:
+                    self.store.log_decision(datetime.fromisoformat(order["after"]), self.mid, order["team"],
+                                            order["setup"], order["symbol"], order["side"], "风控拒绝", "paper", blocked)
+                    self.store.put(key, dict(client_id=client_id, rejected=blocked, decision_id=order.get("decision_id")))
+                    return
             if self.require_portfolio and order["mode"] == "paper" and order["kind"] == "open":
                 from ..core.reservations import reserve
                 reason = self.entry_blocker(now or datetime.fromisoformat(order["after"])) or reserve(self, order, pend)
@@ -344,7 +353,8 @@ class FuturesDesk:
                           o['side'], '风控拒绝', o['mode'], self.risk_error, rep)
                 continue
             if o['kind'] == 'open' and o['mode'] == 'paper':
-                reason = self.entry_blocker(now or datetime.now(timezone.utc))
+                at = now or datetime.now(timezone.utc)
+                reason = self.entry_blocker(at) or self.event_blocker(o['symbol'], at)
                 if self.require_portfolio and not reason and "reserve_price" not in o:
                     reason = "委托缺少额度预留"
                 if reason or gaps:
@@ -415,6 +425,8 @@ class FuturesDesk:
                 self.store.db.execute("DELETE FROM kv WHERE k=?", (key,))
                 return True
             side = "sell" if pos.qty > 0 else "buy"
+            if o.get("reduce_qty"):                 # level-5 event cut: reduce only, by a set number of lots
+                return self._reduce(o, b, mb, rep, acct, inst, pos, side, available, used, volume_key, key, start)
             qty = min(abs(pos.qty), available)
             r = match_bar(self.plugin, Order(inst, side, qty, reduce_only=True), mb)
             if isinstance(r, Reject):
@@ -492,6 +504,74 @@ class FuturesDesk:
                              "entry": str(acct.position(inst).avg_price)})
         self._log(b.ts, o["team"], o["setup"], sym, o["side"], f"开仓 {r.qty} 手 @ {r.price}", mode, o.get("why", ""), rep)
         return o['filled_qty'] == target
+
+    def _reduce(self, o, b, mb, rep, acct, inst, pos, side, available, used, volume_key, key, start) -> bool:
+        mode, tag, sym = o["mode"], o["tag"], o["symbol"]
+        want = min(int(o["reduce_qty"]) - int(o.get("filled_qty", 0)), abs(pos.qty))
+        if want < 1:
+            return True
+        qty = min(want, available)
+        if qty < 1:
+            return False
+        r = match_bar(self.plugin, Order(inst, side, qty, reduce_only=True), mb)
+        if isinstance(r, Reject):
+            return False
+        acct.apply(r)
+        self.store.record_fill(self.mid, r, mode, tag, ts=start, decision_id=o.get('decision_id'))
+        self.store.put(volume_key, used + r.qty)
+        o['filled_qty'] = int(o.get('filled_qty', 0)) + r.qty
+        remaining = abs(acct.position(inst).qty)
+        if not remaining:
+            self.store.db.execute("DELETE FROM kv WHERE k=?", (key,))
+            self._log(b.ts, o["team"], o["setup"], sym, o["side"], "平仓", mode, o.get("why", ""), rep)
+            return True
+        meta = self.store.get(key)
+        if meta:
+            meta['protected_qty'] = remaining
+            self.store.put(key, meta)
+        done = o['filled_qty'] >= int(o["reduce_qty"])
+        self._log(b.ts, o["team"], o["setup"], sym, o["side"], f"减仓 {r.qty} 手" if done else "部分减仓", mode,
+                  f"{o.get('why', '')}，余 {remaining} 手", rep)
+        return done
+
+    # ---- level-5 events (research centre): program pauses entries and halves positions once ---------
+    def event_blocker(self, symbol: str, now: datetime) -> Optional[str]:
+        from ..ai import risk_events
+        try:
+            return risk_events.blocks(self.store, self.mid, product_of(symbol), now)
+        except (OSError, ValueError, KeyError):
+            return None
+
+    def event_cuts(self, now: datetime, rep: CycleReport) -> None:
+        """Halve the paper positions in products hit by an active level-5 event, once per event: keep at
+        most half (rounded down), reduce only, never reverse. The stop and the rest of the position stay."""
+        from ..ai import risk_events
+        try:
+            due = risk_events.cuts_due(self.store, self.mid, now)
+        except (OSError, ValueError, KeyError):
+            return
+        if not due:                              # tables exist once an event was raised
+            return
+        for ev in due:
+            for _key, m in self.metas():
+                if m["mode"] != "paper" or product_of(m["symbol"]) not in ev["products"]:
+                    continue
+                if risk_events.cut_done(self.store, ev["key"], self.mid, m["mode"], m["tag"], m["symbol"]):
+                    continue
+                if self._pending_close(m):
+                    continue
+                qty = abs(self.account(m["mode"], m["tag"]).position(self.inst(m["symbol"])).qty)
+                if not qty:
+                    continue
+                cut = qty - qty // 2
+                last = self._bars(m["symbol"], "1h", 1)
+                after = last[-1].ts if last else now
+                self._queue({**self._close_order(m, after), "reduce_qty": cut, "event": ev["key"],
+                             "why": f"重大事件减半：{ev['theme'][:60]}"})
+                risk_events.record_cut(self.store, ev["key"], self.mid, m["mode"], m["tag"], m["symbol"], qty, cut, now)
+                self._log(now, m["team"], m["setup"], m["symbol"], m["side"], "事件减仓", m["mode"],
+                          f"风险等级 5：{ev['theme'][:80]}，{qty} 手减 {cut} 手", rep)
+                rep.add(f"{m['symbol']} 重大事件减仓 {cut} 手")
 
     def _day_state(self) -> DayState:
         r = self.store.db.execute("SELECT equity FROM equity WHERE market=? ORDER BY day DESC LIMIT 1",
@@ -810,6 +890,8 @@ class FuturesDesk:
             self.fill_pending(rep, now)
         with self.store.tx():
             self.check_stops(rep)
+        with self.store.tx():
+            self.event_cuts(now, rep)
         with self.store.tx():
             self.rolls(now, rep)
         self.signals(now, rep)

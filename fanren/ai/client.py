@@ -12,7 +12,7 @@ import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -23,32 +23,33 @@ FIELDS = ("ai_base_url", "ai_model", "ai_key", "ai_daily_calls",
           "mail_host", "mail_port", "mail_user", "mail_pass", "mail_from", "mail_to")
 
 
-DEFAULT_DAILY_CALLS = 600     # team V2: a runaway guard only (normal day ~50 calls), split by layer in config/team.toml [budget]
+DEFAULT_DAILY_CALLS = 5000    # runaway guard only (normal day ~105 calls); hourly cap and trading reserve in config/team.toml [budget]
 
 
 class AIError(RuntimeError):
     pass
 
 
-def _layer_check(db, day: str, market: str, role: str, total: int) -> None:
-    """Per-layer quota (desk meetings / morning meetings / rechecks), so a busy trading day cannot
-    starve the morning meetings and the other way round. No team file -> only the total applies."""
+def _cap_check(db, now: datetime, market: str, role: str, day_limit: int) -> None:
+    """Runaway-safety caps per hour and per day. Part of each is kept for trading decisions, so a
+    research loop gone wrong is stopped while desk meetings can still run; the total stops everything."""
     try:
-        from .roster import layer_limits, layer_of
-        limits = layer_limits(total)
+        from .roster import caps, layer_of
+        c = caps(day_limit)
+        layer = layer_of(market, role)
     except (OSError, ValueError, KeyError):
-        return
-    layer = layer_of(market, role)
-    cap = limits.get(layer)
-    if not cap:
-        return
-    used = sum(1 for m, r in db.execute("SELECT market, role FROM ai_calls WHERE day=?", (day,))
-               if layer_of(m, r) == layer)
-    if used >= cap:
-        raise AIError(f"今日{LAYER_ZH.get(layer, layer)} AI 额度已到上限 {cap}")
+        c, layer = dict(day=day_limit, hour=0, reserve_day=0, reserve_hour=0), "trading"
+    hour_ago = (now - timedelta(hours=1)).isoformat(timespec="seconds")
+    used_h = db.execute("SELECT count(*) FROM ai_calls WHERE ts>?", (hour_ago,)).fetchone()[0]
+    if c["hour"] and used_h >= c["hour"]:
+        raise AIError(f"最近一小时 AI 调用已到安全上限 {c['hour']}")
+    if layer == "research":
+        used_d = db.execute("SELECT count(*) FROM ai_calls WHERE day=?", (now.date().isoformat(),)).fetchone()[0]
+        if used_d >= c["day"] - c["reserve_day"] or (c["hour"] and used_h >= c["hour"] - c["reserve_hour"]):
+            raise AIError("研究类 AI 调用已到上限（剩下的额度留给交易决策）")
 
 
-LAYER_ZH = {"desk": "单品种会议", "meeting": "早会", "recheck": "复查"}
+LAYER_ZH = {"trading": "交易决策", "research": "研究与早会"}
 
 
 def load_settings(path: Path = SECRETS) -> dict:
@@ -131,7 +132,7 @@ class AIClient:
         with self.store.tx() as db:
             if db.execute("SELECT count(*) FROM ai_calls WHERE day=?", (now.date().isoformat(),)).fetchone()[0] >= limit:
                 raise AIError(f"今日 AI 调用已到上限 {limit}")
-            _layer_check(db, now.date().isoformat(), market, role, limit)
+            _cap_check(db, now, market, role, limit)
             call_id = db.execute("INSERT INTO ai_calls(ts,day,market,role,model,ok,detail) VALUES(?,?,?,?,?,0,?)",
                                  (now.isoformat(timespec="seconds"), now.date().isoformat(), market, role,
                                   self.settings["ai_model"], "等待回执")).lastrowid
