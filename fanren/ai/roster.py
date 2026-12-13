@@ -94,7 +94,11 @@ def caps(day_limit: int | None = None, path: Path = TEAM) -> dict:
 
 def layer_of(market: str, role: str) -> str:
     """'trading' (desk meetings and rechecks: decisions on a live proposal) or 'research' (HQ and market
-    meetings, the research desk, the research centre, weekly review). Research stops first."""
+    meetings, the research desk, the research centre, weekly review). Research stops first.
+    The stock-picking department (fanren/selection/team.py, roles "selection:<seat>") is research too:
+    its weekly vetoes must never use the quota kept for live trading decisions."""
+    if role.startswith("selection:"):
+        return "research"
     if role.startswith(("desk_", "recheck")) or role in ("pm", "council"):
         return "trading"
     if market in ("research", "hq") or role.startswith(("hq_", "mpm_", "review", "rules_", "outlook_", "psych_")):
