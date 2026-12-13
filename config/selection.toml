@@ -1,0 +1,93 @@
+# 选股体系（凡人修仙选股体系与 AI 选股团队方案 V1，jay 于 2026-12-13 确认“按方案做”，全部用建议值）。
+# 操作者可改；AI 不能改。改门槛 = 换名重过关卡（核心参数锁定）。
+
+# jay 2026-12-13 决定：akshare / yfinance / SEC EDGAR 这三个“只供研究”的免费源，可以驱动
+# 【模拟盘】股票池。真钱上线前必须换交易级数据源，并把这一项改回 false。
+allow_research_data_for_paper = true
+
+# 影子模式：选股照常每天/每周跑、AI 照常记账，但名单只写进 selection:shadow_universe，
+# 不改模拟盘的 equity_universe。股票市场开始模拟下单时由 jay 改为 false。
+shadow = true
+
+[schedule]
+filters_at = "17:20"      # 每个市场本地时间，收盘后程序排雷（不调用 AI）
+weekly_at = "17:40"       # 每周最后一个交易日收盘后：打分 + AI 六步
+rebalance = "monthly"     # 每月最后一个交易日出换仓信号（jay 选每月）
+
+[ai]
+calls_per_day = 400       # 唯一安全上限：防程序死循环或中转接口反复重试
+calls_per_week = 1500
+warn_at = 0.8             # 到 80% 发告警邮件；到上限本周剩余 AI 步骤跳过，只用程序名单
+veto_review_after = 100   # 每个席位否决累计 100 次后核算
+review_days = [20, 60]    # 否决价值核算：20 和 60 个交易日后
+
+[markets.cn_a]
+boards = ["main", "chinext", "star"]     # 北交所先不做
+drop_smallest_share = 0.30               # 剔除市值最小 30%（壳价值，Liu-Stambaugh-Yuan）
+min_amount_20d = "50000000"              # 20 日日均成交额（元）
+min_listed_days = 250
+altman_floor = 1.1                       # Z''（新兴市场/非制造业版）低于 1.1 剔除，金融业不适用
+altman_kind = "em"
+top_n = 30                               # 每周进 AI 深挖的前 N
+hold_n = 25                              # 组合持股数
+min_trade = "5000"                       # 单笔不低于 5000 元（5 元最低佣金不超过 0.1%）
+index = "000300"                         # 基准：沪深 300（择时开关、贝塔、基准权重）
+families = ["value", "quality", "low_risk", "sentiment"]   # 首批在本地有独立证据的族
+delisted_data = true                     # 交易所退市名单可得
+
+[markets.hk]
+universe_tag = "connect"                 # 港股通标的
+min_price = "1"                          # 剔除 1 港元以下仙股
+drop_smallest_share = 0.40
+min_amount_20d = "20000000"              # 港元
+min_listed_days = 250
+resume_wait_days = 20                    # 长期停牌复牌未满 20 日剔除
+altman_floor = 1.1
+altman_kind = "em"
+top_n = 20
+hold_n = 15
+min_trade = "0"
+index = "HSCI"
+families = ["value", "quality", "low_risk", "momentum"]
+delisted_data = true
+
+[markets.us]
+top_by_mcap = 1000                       # NYSE、Nasdaq 普通股，按市值取前 1000
+min_price = "5"
+min_amount_20d = "20000000"              # 美元
+min_listed_days = 252
+kinds = ["common"]                       # SPAC、OTC、优先股、基金剔除
+altman_floor = 1.81                      # 原版 Z
+altman_kind = "original"
+beneish_review = -1.78                   # M 高于 -1.78 进财务排雷员复查（不直接剔除）
+top_n = 30
+hold_n = 25
+min_trade = "0"
+index = "SPX"
+families = ["value", "quality", "low_risk", "momentum", "growth"]
+# jay 2026-12-13：接受“免费数据缺退市股价 → 幸存者偏差未排除 → 美股因子最高只到观察级”，不买数据。
+delisted_data = false
+
+[portfolio]
+max_weight = 0.05            # 单票上限
+pair_corr = 0.8              # 60 日相关系数大于 0.8 视为高度相关
+pair_max = 0.08              # 高度相关或同一集团两只合计上限
+industry_max = 0.25          # 单行业上限
+industry_over_bench = 0.10   # 且不超过基准权重 + 10 个百分点
+style_band = 0.5             # 规模、贝塔暴露控制在基准 ±0.5 个标准差
+tilt_low = 0.5               # 波动率倒数微调：单票权重在等权的 0.5–1.5 倍
+tilt_high = 1.5
+monthly_turnover = 0.30      # 每月单边换手上限
+review_drawdown = 0.20       # 单票从成本跌 20% 触发强制复审
+
+[gates]
+min_sections = 60            # 开发集至少 60 个月度截面
+min_names = 100              # 每个截面至少 100 只
+min_t = 3.0
+dsr = 0.95
+pbo = 0.2
+wf_wins = 5
+random_runs = 200
+random_beat = 0.90
+dev_frac = 0.7
+budget = 40                  # 每市场每季试验预算（所有因子和变体都算）
