@@ -353,6 +353,15 @@ body.look-flir main,body.look-flir .top,body.look-flir .ticker,body.look-flir na
 body.look-crt main,body.look-crt .top,body.look-crt .ticker,body.look-crt nav,body.look-crt .drawer{filter:saturate(1.25) contrast(1.1)}
 body.look-crt:after{content:"";position:fixed;inset:0;pointer-events:none;z-index:80;background:repeating-linear-gradient(0deg,rgba(0,0,0,.18) 0 1px,transparent 1px 3px),radial-gradient(ellipse at center,transparent 60%,rgba(0,0,0,.45))}
 body.look-nvg:after{content:"";position:fixed;inset:0;pointer-events:none;z-index:80;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,20,0,.55))}
+.sfun{display:flex;align-items:stretch;gap:4px;overflow-x:auto;padding-bottom:4px}
+.sfs{flex:1;min-width:118px;border:1px solid var(--line2);border-top:2px solid var(--c);border-radius:7px;padding:6px 9px;display:flex;flex-direction:column;gap:2px;background:rgba(10,16,32,.45)}
+body.biz .sfs{background:#0b0b0b}
+.sfs .sfn{font-size:10.5px;color:var(--dim)}.sfs b{font:700 20px var(--mono);color:var(--txt)}.sfs small{font-size:10.5px;color:var(--dim)}
+.sfb{display:block;height:4px;border-radius:2px;background:var(--c);margin:3px 0;box-shadow:0 0 8px var(--c)}body.biz .sfb{box-shadow:none}
+.sfc{color:var(--c);height:26px}.spark{width:100%;height:26px;display:block}
+.sfa{align-self:center;color:var(--mute);font-style:normal;font-size:18px}
+.sfd h5{margin:10px 0 4px;font-size:12px;color:var(--dim)}
+@media(max-width:760px){.sfa{display:none}.sfs{min-width:140px}}
 </style>
 </head>
 <body>
@@ -684,7 +693,7 @@ function fillsTable(m){
   return m.fills.length?`<table><tr><th>时间</th><th>代码</th><th>方向</th><th>数量</th><th>价格</th><th>账户</th><th>来源</th></tr>${m.fills.map(f=>`<tr><td>${hm(f.ts)}</td><td>${esc(f.symbol)}</td><td class="${f.side==="buy"?"up":"down"}">${esc(SIDE[f.side]||f.side)}</td><td>${esc(f.qty)}</td><td>${esc(f.price)}</td><td class="sub">${esc(MODE[f.mode]||f.mode)}</td><td class="sub">${esc(f.tag)}</td></tr>`).join("")}</table>`:`<div class="empty">还没有成交</div>`;
 }
 function marketBlock(m){
-  return `${marketHero(m)}<div class="g"><div class="c5">${P("最近成交","FILLS",fillsTable(m))}</div><div class="c7">${P("八道关卡","本市场招式",gateMatrix(m.id))}</div></div>
+  return `${marketHero(m)}${selFunnel(m.id)}<div class="g"><div class="c5">${P("最近成交","FILLS",fillsTable(m))}</div><div class="c7">${P("八道关卡","本市场招式",gateMatrix(m.id))}</div></div>
     ${(AI().verdicts||{}).recent?.some(r=>r.market===m.id)?P("决策流水线","本市场",traceRows(m.id)):""}${futBlock(m)}`;
 }
 function futBlock(m){
@@ -1465,6 +1474,79 @@ const FX=(()=>{
   };
 })();
 window.FX=FX;
+/* ===================== 选股漏斗: reads /api/selection/funnel (read-only) ===================== */
+/* The equity markets show the stock-selection funnel: point-in-time data -> hard filter -> factor scores
+   -> gates -> AI stock-picking team -> portfolio -> selection paper book. Nothing here is a trading
+   instruction; with shadow = true the list is the shadow list the equity desk does not trade.
+   Until the endpoint is live the page shows "not connected", or demo data when the desk runs in demo mode. */
+let selData=null, selSig="";
+const SELV={pass:["放行","up"],half:["半仓","warn"],veto:["否决","down"]};
+function selDemo(){
+  const day=new Date(Date.now()-864e5).toISOString().slice(0,10);
+  const mk=(id,pre,n,cap)=>{
+    const top=[...Array(Math.min(n,12))].map((_,i)=>({symbol:pre+String(i+1).padStart(pre==="US"?0:4,"0"),composite:+(1.9-i*.12).toFixed(3),
+      families:{value:+(.6-i*.05).toFixed(2),quality:+(.5-i*.03).toFixed(2),momentum:+(.4-i*.04).toFixed(2)},flags:i===4?["商誉占净资产 45%"]:[]}));
+    const names={};top.forEach((r,i)=>{const v=i===4?"veto":i===7?"half":"pass";names[r.symbol]={verdict:v,seat:v==="veto"?"财务排雷员·"+id:"行业研究员·"+id,
+      why:v==="veto"?"演示：审计意见保留，证据包第 3 条":v==="half"?"演示：行业景气在走弱":"演示：没有发现否决证据",prob_up:+(.62-i*.01).toFixed(2)}});
+    const w={};top.filter((_,i)=>i!==4).forEach((r,i)=>w[r.symbol]=+(i===6?.045:.09).toFixed(3));
+    const curve=[...Array(60)].map((_,i)=>[new Date(Date.now()-(60-i)*864e5).toISOString().slice(0,10),Math.round(cap*(1+Math.sin(i/9)*.02+i*.0006))]);
+    return {market:id,shadow:true,list_key:"selection:shadow_universe:"+id,
+      pool:{day,passed:n,removed:{"ST 或风险警示":6,"上市不满一年":9,"流动性不足":21,"停牌":3},review:[]},
+      scores:{day,proven:true,used:["value","quality","momentum"],dropped:{"低波动":"G5 样本外失效"},count:n,top},
+      gates:[{factor:"value",tier:"正式",all_passed:true,failed:[],day},{factor:"quality",tier:"观察",all_passed:true,failed:[],day},{factor:"low_vol",tier:"退役",all_passed:false,failed:["样本外","随机基准"],day}],
+      ai:{day,counts:{pass:10,half:1,veto:1},notes:["演示数据"],debate:"未接入（V2 团队编制未合并）",downgraded:[],names},
+      portfolio:{day,weights:w,cash:.1,trades:top.slice(0,4).map((r,i)=>({symbol:r.symbol,side:i===3?"sell":"buy",qty:100*(i+1),reason:i===3?"AI 团队有证据否决":"月末换仓"})),
+        forced:{[top[4].symbol]:"AI 团队有证据否决"},checks:{"换手":"单边换手 18%","高相关":"无"},review:[]},
+      book:{day,start:cap,nav:curve[curve.length-1][1],cash:cap*.1,holdings:11,drawdown:-.012,curve}};
+  };
+  return {demo:true,markets:[mk("cn_a","",186,1000000),mk("hk","0",64,1000000),mk("us","US",120,150000)],
+    ai_budget:{today:49,per_day:400,week:212,per_week:1500,warning:""},seats:{ai:Array(16).fill(""),program:["数据管家","硬过滤","打分员","关卡守门人","组合构建"]}};
+}
+async function loadSel(){
+  let d=null;
+  try{const r=await fetch("/api/selection/funnel",{cache:"no-store"});if(r.ok){const j=await r.json();if(j&&Array.isArray(j.markets))d=j}}catch(e){}
+  if(!d&&snap&&snap.demo)d=selDemo();
+  const sig=d?JSON.stringify(d.markets.map(m=>[m.pool.day,m.scores.day,m.ai.day,m.portfolio.day,m.book.nav]).concat([d.ai_budget&&d.ai_budget.today])):"none";
+  const changed=sig!==selSig;selSig=sig;selData=d;return changed;
+}
+function spark(curve){
+  const v=(curve||[]).map(x=>x[1]).filter(Number.isFinite);if(v.length<2)return "";
+  const lo=Math.min(...v),hi=Math.max(...v),W=220,H=40,k=hi>lo?H/(hi-lo):0;
+  const pts=v.map((y,i)=>`${(i/(v.length-1)*W).toFixed(1)},${(H-(y-lo)*k).toFixed(1)}`).join(" ");
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`;
+}
+function selFunnel(mid){
+  if(!["cn_a","hk","us"].includes(mid))return "";
+  const c=MKC[mid]||"#19e3ff";
+  if(!selData)return P("选股漏斗","STOCK SELECTION",`<div class="ghost">选股接口还没上线（选股线程的草稿 PR 合并后自动出现）。漏斗是：时点数据 → 硬过滤 → 因子打分 → 关卡 → AI 选股部 → 组合 → 选股模拟账本。</div>`,`<span class="pend">待接</span>`);
+  const m=(selData.markets||[]).find(x=>x.market===mid);if(!m)return "";
+  const removed=Object.entries(m.pool.removed||{}), remN=removed.reduce((n,[,v])=>n+v,0), ai=m.ai||{}, cnt=ai.counts||{}, pf=m.portfolio||{}, bk=m.book||{};
+  const gOk=(m.gates||[]).filter(g=>g.all_passed).length, wN=Object.keys(pf.weights||{}).length;
+  const pct=x=>x==null?"—":(x*100).toFixed(1)+"%";
+  const stages=[["时点数据 · 硬过滤",m.pool.passed??"—",remN?`剔除 ${remN}`:"",m.pool.day],["因子打分",m.scores.count,m.scores.proven?"因子已验证":"因子未验证",m.scores.day],
+    ["关卡",`${gOk}/${(m.gates||[]).length}`,"个因子全过",((m.gates||[])[0]||{}).day],["AI 选股部",(cnt.pass||0)+(cnt.half||0),`否决 ${cnt.veto||0} · 半仓 ${cnt.half||0}`,ai.day],
+    ["组合",wN,`本次交易 ${(pf.trades||[]).length}`,pf.day],["选股模拟账本",bk.nav==null?"—":Number(bk.nav).toLocaleString("zh-CN"),`回撤 ${pct(bk.drawdown)}`,bk.day]];
+  const mx=Math.max(1,...stages.slice(0,5).map(s=>parseFloat(s[1])||0));
+  const strip=`<div class="sfun" style="--c:${c}">${stages.map(([n,v,sub,day],i)=>`<div class="sfs"><span class="sfn">${String(i+1).padStart(2,"0")} ${esc(n)}</span><b>${esc(v)}</b><small>${esc(sub)}</small>
+      ${i<5?`<i class="sfb" style="width:${Math.max(6,(parseFloat(v)||0)/mx*100)}%"></i>`:`<span class="sfc">${spark(bk.curve)}</span>`}<small class="dim">${day?esc(day):"未运行"}</small></div>`).join('<i class="sfa">›</i>')}</div>`;
+  const names=ai.names||{};
+  const top=(m.scores.top||[]).map(r=>{const n=names[r.symbol]||{},v=SELV[n.verdict],w=(pf.weights||{})[r.symbol];
+    return `<tr><td><b>${esc(r.symbol)}</b></td><td class="num">${esc(r.composite)}</td><td>${v?`<span class="${v[1]}">${v[0]}</span>`:'<span class="dim">未复核</span>'}</td><td class="sub">${esc(n.why||"")}${(r.flags||[]).length?` <span class="pill warn">${esc(r.flags.join("、"))}</span>`:""}</td><td class="num">${w==null?"—":pct(w)}</td></tr>`}).join("");
+  const gates=(m.gates||[]).map(g=>`<tr><td>${esc(g.factor)}</td><td>${esc(g.tier||"")}</td><td class="${g.all_passed?"up":"down"}">${g.all_passed?"全部通过":"没过："+esc((g.failed||[]).join("、"))}</td></tr>`).join("");
+  const trades=(pf.trades||[]).map(t=>`<tr><td>${esc(t.symbol)}</td><td class="${t.side==="buy"?"up":"down"}">${esc(SIDE[t.side]||t.side)}</td><td>${esc(t.qty)}</td><td class="sub">${esc(t.reason||"")}</td></tr>`).join("");
+  const checks=Object.entries(pf.checks||{}).map(([k,v])=>`<div><span class="dim">${esc(k)}</span> ${esc(v)}</div>`).join("");
+  const b=selData.ai_budget||{};
+  const extra=`${m.shadow?'<span class="pill">影子名单 · 不交易</span>':'<span class="pill ok">交易名单</span>'}${selData.demo?' <span class="pend">演示数据</span>':""}`;
+  return P("选股漏斗","STOCK SELECTION · 程序选、AI 否、关卡验",`${strip}
+    <div class="g sfd"><div class="c4"><h5>硬过滤剔除</h5>${removed.length?`<table class="mini">${removed.sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<tr><td>${esc(k)}</td><td class="num">${esc(v)}</td></tr>`).join("")}</table>`:'<div class="empty">没有剔除记录</div>'}
+        <h5>关卡</h5>${gates?`<table class="mini">${gates}</table>`:'<div class="empty">还没有关卡结论</div>'}
+        ${Object.keys(m.scores.dropped||{}).length?`<h5>停用的因子</h5>${Object.entries(m.scores.dropped).map(([k,v])=>`<div class="sub">${esc(k)}：${esc(v)}</div>`).join("")}`:""}</div>
+      <div class="c8"><h5>打分前 ${(m.scores.top||[]).length} 名 · AI 结论 · 组合权重</h5>${top?`<table class="mini"><tr><th>代码</th><th>综合分</th><th>AI</th><th>理由</th><th>权重</th></tr>${top}</table>`:'<div class="empty">还没有打分结果</div>'}
+        ${trades?`<h5>本次交易（选股模拟账本）</h5><table class="mini">${trades}</table>`:""}
+        ${checks?`<h5>组合检查</h5><div class="flags">${checks}</div>`:""}
+        ${(ai.notes||[]).length?`<h5>AI 选股部备注</h5>${ai.notes.map(x=>`<div class="sub">${esc(x)}</div>`).join("")}`:""}</div></div>
+    <div class="sub">AI 选股部今天调用 ${esc(b.today??0)}/${esc(b.per_day??"—")} 次，本周 ${esc(b.week??0)}/${esc(b.per_week??"—")}${b.warning?` · <span class="warn">${esc(b.warning)}</span>`:""}。AI 只能放行、半仓或否决，不能加名字。</div>`,extra);
+}
 
 function render(){
   if(!snap)return;
@@ -1528,6 +1610,7 @@ async function load(){
           (sim.positions||[]).length,(sim.orders||[]).length,sim.totals]);
         if(sig!==lastSim){lastSim=sig;changed=true}}
     }catch(e){}
+    try{if(await loadSel())changed=true}catch(e){}
     const typing=document.activeElement&&document.activeElement.id==="simq";
     if(changed&&!typing)render();
     $("#gen").textContent="更新于 "+new Date(snap.generated).toLocaleTimeString("zh-CN");
