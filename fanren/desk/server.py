@@ -123,6 +123,9 @@ def make_handler(cache: _Cache, board: saxo_feed.SaxoBoard | None = None):
                     self.send_error(404)
                 else:
                     self._send(snapshot.to_json(result), "application/json; charset=utf-8")
+            elif path == "/api/selection/funnel":
+                from ..selection import funnel
+                self._send(snapshot.to_json(funnel.funnel(cache.store)), "application/json; charset=utf-8")
             elif path == "/healthz":
                 self._send(b"ok", "text/plain")
             else:
