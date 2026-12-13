@@ -76,7 +76,10 @@ def compose(store: Store, day: date) -> tuple[str, Optional[dict]]:
         run = sources.kv_get(store, f"run:{day.isoformat()}") or {}
         head += [f"今天没有研究报告（{run.get('detail') or run.get('status') or '研究任务未运行'}）。", ""]
     from ..ai.meetings import section as team_section
-    return "\n".join(head + team_section(store, day) + markets_section(store, day) + ["", "_模拟盘，只做研究和模拟，不构成投资建议。_"]), rep
+    from ..ai.risk_events import section as events_section
+    from ..ai.rules_lab import section as rules_section
+    return "\n".join(head + events_section(store, day) + team_section(store, day) + rules_section(store, day)
+                     + markets_section(store, day) + ["", "_模拟盘，只做研究和模拟，不构成投资建议。_"]), rep
 
 
 def write_learning(data_dir: Path, folder: str, day: date, rep: dict) -> Path:

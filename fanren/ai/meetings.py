@@ -29,23 +29,24 @@ MACRO = '你是宏观策略师（上帝视角）。写今天影响各市场的�
 RED = ('你是红队总监（看不到的视角）。读宏观备忘和材料，找大家都没看到的风险。只有当你能写出具体理由和核对方法时，'
        '才对某个交易组下令：pause=当天暂停新开仓，half=当天半仓。desk 只能从“交易组”列表里选。\n'
        '{"memo": "两三句", "actions": [{"desk": "组 id", "action": "pause 或 half", "reason": "一句", "check": "怎么核对"}]}')
-CIO = ('你是首席投资官（上帝视角）。读宏观和红队备忘，给每个市场今天的风险预算：1=照常，0.5=半仓。你只能调低。\n'
+CIO = ('你是首席投资官（上帝视角）。读宏观和红队备忘，给每个市场今天的风险预算：1=照常，0.5=半仓。你只能调低。'
+       '材料里有风险等级 4 的事件时，受影响的市场可以减半。\n'
        '{"memo": "两三句", "budgets": {"市场 id": 1 或 0.5}}')
 PM = ('你是{name}。读总部备忘和本市场材料，写今天的计划。只有理由具体时才下令：pause=当天暂停新开仓，half=当天整体半仓，'
       'none=照常。\n{{"memo": "两三句", "action": "none、pause 或 half", "reason": "一句"}}')
 REVIEW = '你是复盘评分官（中间视角）。读上周各席位的打分，点评谁更可信、谁在凭感觉。\n{"memo": "三到五句"}'
 
 
-def restrict_worker(db: sqlite3.Connection) -> None:
-    """The meeting process may read everything but write only its own tables."""
+def restrict_worker(db: sqlite3.Connection, tables: set = TABLES) -> None:
+    """A meeting process may read everything but write only its own tables."""
     def guard(action, first, second, schema, trigger):
         if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_TRANSACTION, sqlite3.SQLITE_FUNCTION,
                       sqlite3.SQLITE_SAVEPOINT, sqlite3.SQLITE_PRAGMA):
             return sqlite3.SQLITE_OK
-        if first in TABLES and action in (sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE):
+        if first in tables and action in (sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE):
             return sqlite3.SQLITE_OK
-        if (action == sqlite3.SQLITE_CREATE_TABLE and first in TABLES | {"seat_opinions"}) or (
-                action == sqlite3.SQLITE_CREATE_INDEX and second in TABLES | {"seat_opinions"}) or (
+        if (action == sqlite3.SQLITE_CREATE_TABLE and first in tables | {"seat_opinions"}) or (
+                action == sqlite3.SQLITE_CREATE_INDEX and second in tables | {"seat_opinions"}) or (
                 action == sqlite3.SQLITE_INSERT and first == "sqlite_master"):
             return sqlite3.SQLITE_OK
         return sqlite3.SQLITE_DENY
@@ -73,6 +74,13 @@ def materials(store: Store, day: date) -> str:
     out.append("最近决策：" + ("；".join(f"{a} {b} {c} {d[:60]}" for a, b, c, d in rows) or "无"))
     n = store.db.execute("SELECT count(*) FROM theses WHERE status='open'").fetchone()[0]
     out.append(f"未结论点 {n} 个")
+    from . import risk_events
+    out.append(risk_events.materials(store, datetime.now(timezone.utc)))
+    try:
+        alerts = [a for (a,) in store.db.execute("SELECT detail FROM rule_alerts WHERE day=? ORDER BY code", (day.isoformat(),))]
+    except sqlite3.OperationalError:
+        alerts = []
+    out.append("规则库先兆预警（草稿规则只是提示）：" + ("；".join(a[:200] for a in alerts[:6]) or "无"))
     return "\n".join(out)
 
 

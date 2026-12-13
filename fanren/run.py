@@ -223,9 +223,30 @@ class Runner:
             from .ai.team import score as score_seats
             return score_seats(self.store)
 
+        def rules_watch(day: date) -> str:
+            from .ai import rules_lab
+            rules_lab.ensure(self.store)
+            hits = rules_lab.check_precursors(self.store, day)
+            return f"规则库先兆预警 {len(hits)} 条"
+
+        def start_rules(day: date) -> str:
+            import subprocess
+            import sys
+            if day.weekday() != 5:
+                return "规则组深度专题只在周六开"
+            subprocess.Popen([sys.executable, "-m", "fanren.ai.rules_lab", "--db", str(self.db_path), "--day", day.isoformat()],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            return "规则组深度专题已启动（独立进程）"
+
+        every_day = _EveryDay(cn.tz)        # the weekly topic meets on Saturday, not an exchange day
+
         return [Job("research.desk", cn, time.fromisoformat(sched.get("desk_at", "07:30")), start_desk, window=timedelta(minutes=30)),
                 Job("team.meeting", cn, time.fromisoformat(sched.get("team_at", "07:00")), start_team, window=timedelta(minutes=30)),
                 Job("team.score", cn, time.fromisoformat(sched.get("score_at", "16:00")), score, catch_up=True),
+                Job("rules.watch", cn, time.fromisoformat(sched.get("rules_watch_at", "06:00")), rules_watch, catch_up=True,
+                    latest=time(7, 15)),
+                Job("rules.weekly", every_day, time.fromisoformat(sched.get("rules_weekly_at", "09:00")), start_rules,
+                    window=timedelta(hours=2)),
                 Job("research.meeting", cn, time.fromisoformat(sched.get("meeting_at", "08:20")),
                     lambda day: morning.meeting(self.store, self.data_dir, cfg, day), catch_up=True, latest=time(11, 30))]
 
@@ -240,6 +261,16 @@ class Runner:
             except Exception:
                 traceback.print_exc()
             _time.sleep(60 - datetime.now(timezone.utc).second + 1)
+
+
+class _EveryDay:
+    """A calendar on which every day counts, for research jobs that meet on weekends."""
+    def __init__(self, tz):
+        self.tz = tz
+
+    @staticmethod
+    def is_trading_day(_day: date) -> bool:
+        return True
 
 
 def main() -> None:

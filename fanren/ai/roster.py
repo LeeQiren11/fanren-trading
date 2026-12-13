@@ -2,8 +2,11 @@
 
 Three tiers: headquarters (5 seats), market investment managers (4), and 15 single-product desks with
 4 AI seats each (bull, bear, blind-spot, lead) = 69 AI seats. Every desk also has 3 program seats
-(gates, execution, hard risk) that never call the AI. The roster is data for the meetings and for
-the trading desk page (team network graph); changing it never widens what the AI may do.
+(gates, execution, hard risk) that never call the AI. Under HQ the research centre (V2 supplement)
+adds three groups with 16 new AI seats (85 in all): world-system rules, macro and geopolitical
+outlook, behavioural finance. A group with active=false is on the roster but makes no AI call yet.
+The roster is data for the meetings and for the trading desk page (team network graph); changing it
+never widens what the AI may do.
 """
 from __future__ import annotations
 
@@ -14,7 +17,7 @@ from typing import Optional
 
 TEAM = Path(__file__).resolve().parents[2] / "config" / "team.toml"
 DESK_SEATS = ("bull", "bear", "blind", "lead")
-LAYERS = ("desk", "meeting", "recheck")
+RESEARCH_GROUPS = ("rules", "outlook", "psych")
 
 
 @lru_cache(maxsize=4)
@@ -32,9 +35,16 @@ def _load(path: str) -> dict:
             if p in owner:
                 raise ValueError(f"{p} 同时属于 {owner[p]} 和 {d['id']}")
             owner[p] = d["id"]
-    budget = cfg.get("budget", {})
-    if sum(int(budget.get(k, 0)) for k in LAYERS) > int(budget.get("total", 600)):
-        raise ValueError("各层额度之和超过总上限")
+    b = cfg.get("budget", {})
+    if int(b.get("reserve_trading_day", 0)) >= int(b.get("day_total", 5000)) or \
+            int(b.get("reserve_trading_hour", 0)) >= int(b.get("hour_total", 500)):
+        raise ValueError("交易决策预留额度必须小于总上限")
+    groups = [g["id"] for g in cfg.get("research", [])]
+    if any(g not in RESEARCH_GROUPS for g in groups) or len(groups) != len(set(groups)):
+        raise ValueError(f"研究中心的组只能是 {RESEARCH_GROUPS}，且不能重复")
+    rs = [x["id"] for g in cfg.get("research", []) for x in g["seats"]]
+    if len(rs) != len(set(rs)):
+        raise ValueError("研究中心席位重复")
     return cfg
 
 
@@ -64,29 +74,40 @@ def market_of(market: str, path: Path = TEAM) -> Optional[dict]:
 
 def seat_name(seat: str, path: Path = TEAM) -> str:
     cfg = load(path)
-    for s in cfg["seats"] + cfg["hq"] + cfg["markets"]:
+    for s in cfg["seats"] + cfg["hq"] + cfg["markets"] + [x for g in cfg.get("research", []) for x in g["seats"]]:
         if s["id"] == seat:
             return s["name"]
     return seat
 
 
-def layer_limits(total: int, path: Path = TEAM) -> dict:
-    """Per-layer daily quotas, scaled up with the operator's total (settings page ai_daily_calls).
-    Below the configured total the layers are not split (too few calls to share): only the total applies."""
+def caps(day_limit: int | None = None, path: Path = TEAM) -> dict:
+    """Runaway-safety caps (jay, 2026-12-13): per hour and per day, with a share kept back for trading
+    decisions so research and meetings stop first. The operator's daily number (settings page
+    ai_daily_calls) replaces day_total; the trading reserve scales with it."""
     b = load(path).get("budget", {})
-    base = int(b.get("total", 600)) or 1
-    if total < base:
-        return {}
-    return {k: max(1, int(b.get(k, 0)) * total // base) if int(b.get(k, 0)) else 0 for k in LAYERS}
+    base = int(b.get("day_total", 5000)) or 1
+    day = int(day_limit) if day_limit is not None else base
+    return dict(day=day, hour=int(b.get("hour_total", 500)),
+                reserve_day=int(b.get("reserve_trading_day", 0)) * day // base,
+                reserve_hour=int(b.get("reserve_trading_hour", 0)))
 
 
 def layer_of(market: str, role: str) -> str:
-    """Which budget layer a call belongs to. Research, HQ and market meetings share 'meeting'."""
-    if role.startswith("recheck"):
-        return "recheck"
-    if market in ("research", "hq") or role.startswith(("hq_", "mpm_", "review")):
-        return "meeting"
-    return "desk"
+    """'trading' (desk meetings and rechecks: decisions on a live proposal) or 'research' (HQ and market
+    meetings, the research desk, the research centre, weekly review). Research stops first."""
+    if role.startswith(("desk_", "recheck")) or role in ("pm", "council"):
+        return "trading"
+    if market in ("research", "hq") or role.startswith(("hq_", "mpm_", "review", "rules_", "outlook_", "psych_")):
+        return "research"
+    return "trading"
+
+
+def research_groups(path: Path = TEAM) -> list[dict]:
+    return [dict(g) for g in load(path).get("research", [])]
+
+
+def research_active(group: str, path: Path = TEAM) -> bool:
+    return any(g["id"] == group and g.get("active", False) for g in load(path).get("research", []))
 
 
 def public(path: Path = TEAM) -> dict:
@@ -101,6 +122,13 @@ def public(path: Path = TEAM) -> dict:
     hq = [dict(h) for h in cfg["hq"]]
     pms = [dict(id="pm." + m["id"], market=m["id"], name=m["name"], members=list(m["members"]), power=m["power"])
            for m in cfg["markets"]]
-    return dict(version="V2", tiers=["总部", "市场", "单品种组"], hq=hq, markets=pms, desks=desks,
-                ai_seats=len(hq) + len(pms) + len(desks) * len(DESK_SEATS),
-                program_seats=len(desks) * len(cfg.get("programs", [])), budget=dict(cfg.get("budget", {})))
+    research = [dict(id=g["id"], name=g["name"], question=g["question"], horizon=g["horizon"],
+                     active=bool(g.get("active")), power=g["power"],
+                     seats=[dict(x) for x in g["seats"]], programs=[dict(x) for x in g.get("programs", [])])
+                for g in cfg.get("research", [])]
+    new_research = sum(1 for g in research for x in g["seats"] if not x.get("existing"))
+    return dict(version="V2", tiers=["总部", "研究中心", "市场", "单品种组"], hq=hq, research=research,
+                markets=pms, desks=desks,
+                ai_seats=len(hq) + len(pms) + len(desks) * len(DESK_SEATS) + new_research,
+                program_seats=len(desks) * len(cfg.get("programs", [])) + sum(len(g["programs"]) for g in research),
+                budget=caps(path=path))

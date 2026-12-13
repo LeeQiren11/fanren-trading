@@ -1,4 +1,4 @@
-"""AI team V2: roster, four-seat desk meeting, HQ/market morning meetings, seat scoring, layered budget."""
+"""AI team V2: roster, four-seat desk meeting, HQ/market morning meetings, seat scoring, safety caps."""
 import json
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal as D
@@ -54,7 +54,11 @@ def seats(bull=BULL, bear=BEAR, blind=BLIND, lead=LEAD):
 
 def test_roster_counts_and_mapping():
     r = roster.public()
-    assert r["ai_seats"] == 69 and len(r["hq"]) == 5 and len(r["markets"]) == 4 and len(r["desks"]) == 15
+    assert r["ai_seats"] == 85 and len(r["hq"]) == 5 and len(r["markets"]) == 4 and len(r["desks"]) == 15
+    groups = {g["id"]: g for g in r["research"]}
+    assert [len(groups[k]["seats"]) for k in ("rules", "outlook", "psych")] == [6, 6, 5]
+    assert groups["rules"]["active"] and not groups["outlook"]["active"] and not groups["psych"]["active"]
+    assert roster.seat_name("rules_bear") == "规则反方" and roster.seat_name("macro") == "宏观策略师"
     assert roster.desk_for("futures_cn", "au")["id"] == roster.desk_for("comex", "MGC")["id"] == "precious"
     assert roster.desk_for("futures_cn", "IF")["name"] == "股指期货组"
     assert roster.market_of("comex")["id"] == "futures"
@@ -139,20 +143,41 @@ def test_scoring_and_believability_feed_the_lead():
     assert "多方 Brier 0.09" in op.seen[-1][1]
 
 
-def test_layer_quota_keeps_meetings_from_starving():
+def test_safety_caps_stop_research_first_and_keep_a_trading_reserve():
     store = Store()
-    limits = roster.layer_limits(600)
-    assert limits == {"desk": 400, "meeting": 150, "recheck": 50} and roster.layer_limits(60) == {}
+    assert roster.caps() == {"day": 5000, "hour": 500, "reserve_day": 1000, "reserve_hour": 100}
+    assert roster.caps(600)["reserve_day"] == 120
+    assert roster.layer_of("hq", "hq_macro") == roster.layer_of("research", "rules_chain") == "research"
+    assert roster.layer_of("futures_cn", "desk_lead") == "trading"
     c = ai.AIClient(store, dict(SET), opener=Script({"": {"x": 1}}))
-    day = datetime.now(timezone.utc).date().isoformat()
+    now = datetime.now(timezone.utc)
+    day, old = now.date().isoformat(), (now - timedelta(hours=3)).isoformat(timespec="seconds")
     store.db.executemany("INSERT INTO ai_calls(ts,day,market,role,model,ok) VALUES(?,?,?,?,?,1)",
-                         [("t", day, "futures_cn", "desk_bull", "m")] * 400)
+                         [(old, day, "hq", "hq_macro", "m")] * 480)         # 600 a day, 120 kept for trading
     try:
-        c.chat_json("s", "u", "futures_cn", "desk_lead")
-        raise AssertionError("desk layer should be full")
+        c.chat_json("s", "u", "research", "rules_lead")
+        raise AssertionError("research should stop at the trading reserve")
     except ai.AIError as e:
-        assert "单品种会议" in str(e)
-    assert c.chat_json("s", "u", "hq", "hq_macro") == {"x": 1}
+        assert "留给交易决策" in str(e)
+    assert c.chat_json("s", "u", "futures_cn", "desk_lead") == {"x": 1}
+    store2 = Store()
+    c2 = ai.AIClient(store2, dict(SET, ai_daily_calls="5000"), opener=Script({"": {"x": 1}}))
+    recent = (now - timedelta(minutes=5)).isoformat(timespec="seconds")
+    store2.db.executemany("INSERT INTO ai_calls(ts,day,market,role,model,ok) VALUES(?,?,?,?,?,1)",
+                          [(recent, day, "futures_cn", "desk_bull", "m")] * 400)
+    try:
+        c2.chat_json("s", "u", "hq", "hq_cio")
+        raise AssertionError("research should stop at 400 an hour")
+    except ai.AIError:
+        pass
+    assert c2.chat_json("s", "u", "futures_cn", "desk_bear") == {"x": 1}
+    store2.db.executemany("INSERT INTO ai_calls(ts,day,market,role,model,ok) VALUES(?,?,?,?,?,1)",
+                          [(recent, day, "futures_cn", "desk_bull", "m")] * 99)
+    try:
+        c2.chat_json("s", "u", "futures_cn", "desk_lead")
+        raise AssertionError("everything stops at 500 an hour")
+    except ai.AIError as e:
+        assert "一小时" in str(e)
 
 
 def test_hq_meeting_writes_memos_flags_and_report_section():
