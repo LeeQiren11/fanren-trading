@@ -66,8 +66,11 @@ class Runner:
         p = self.plugins[m]
         today = (now or datetime.now(timezone.utc)).astimezone(p.tz).date()
         pre = self.store.job_status(f"{m}.preflight", today)
+        from .ai import roster
         from .ai.futures_team import make_reviewer
         from .rules.setups_futures import SETUPS
+        if roster.settings().get("reviewer", "desk_meeting") == "desk_meeting":
+            from .ai.team import make_desk_reviewer as make_reviewer    # V2: four-seat single-product desk meeting
         reviewer = make_reviewer(self.store, m, policy=self.cfg["futures"].get("manager_policy", "optional"), family_of=lambda s: SETUPS[s][1] if s in SETUPS else "trend")
         return FuturesDesk(self.store, m, self.feeds[m], self.cfg, plugin=p, paper_allowed=pre == "ok",
                            reviewer=reviewer, require_portfolio=True)
@@ -210,7 +213,20 @@ class Runner:
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             return "投研团队已启动（独立进程）"
 
+        def start_team(day: date) -> str:
+            import subprocess
+            import sys
+            subprocess.Popen([sys.executable, "-m", "fanren.ai.meetings", "--db", str(self.db_path), "--day", day.isoformat()],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            return "总部与市场经理早会已启动（独立进程）"
+
+        def score(day: date) -> str:
+            from .ai.team import score as score_seats
+            return score_seats(self.store)
+
         return [Job("research.desk", cn, time.fromisoformat(sched.get("desk_at", "07:30")), start_desk, window=timedelta(minutes=30)),
+                Job("team.meeting", cn, time.fromisoformat(sched.get("team_at", "07:00")), start_team, window=timedelta(minutes=30)),
+                Job("team.score", cn, time.fromisoformat(sched.get("score_at", "16:00")), score, catch_up=True),
                 Job("research.meeting", cn, time.fromisoformat(sched.get("meeting_at", "08:20")),
                     lambda day: morning.meeting(self.store, self.data_dir, cfg, day), catch_up=True, latest=time(11, 30))]
 
