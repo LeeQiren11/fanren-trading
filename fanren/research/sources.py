@@ -10,6 +10,8 @@ Licences checked 2026-12-12 (commercial use still to be confirmed before resale)
 - yfinance: Apache-2.0, unofficial Yahoo interface, rate-limited; research only.
 - EdgarTools: MIT, data from SEC EDGAR; the SEC asks for an identity, set by the operator.
 - OpenBB is AGPL: not imported here; if used, only as a separate service.
+- 同花顺金融数据 (Hithink Financial-API, checked 2026-12-13): client code MIT; the data needs the operator's own
+  account and API key (env HITHINK_FINANCE_API_KEY); price and resale terms to be confirmed. See ths_finance.py.
 - TradingAgents / ai-hedge-fund / daily_stock_analysis / Anthropic financial-services-plugins:
   ideas only, no code copied.
 
@@ -210,10 +212,17 @@ def edgar_filings(store, market, symbol, cfg, today, edgar=None) -> int:
     return len(out)
 
 
+def ths_cn_daily(store, market, symbol, cfg, today, client=None) -> int:
+    """同花顺金融数据 A 股日线，见 ths_finance.py（默认关闭，Key 只从环境变量读）。"""
+    from .ths_finance import ths_cn_daily as fetch
+    return fetch(store, market, symbol, cfg, today, client)
+
+
 ADAPTERS: dict[str, list[tuple[str, Callable]]] = {
     "akshare": [("cn_a", akshare_daily), ("hk", akshare_daily), ("cn_a", akshare_financials)],
     "yfinance": [("us", yfinance_daily)],
     "edgartools": [("us", edgar_filings)],
+    "ths_finance": [("cn_a", ths_cn_daily)],
 }
 
 
@@ -238,4 +247,8 @@ def refresh(store: Store, cfg: dict, today: date, libs: Optional[dict] = None) -
                     record(store, provider, scfg.get("licence", ""), market, symbol, fn.__name__, fn.__name__, False,
                            detail=type(e).__name__)
                     out.append(f"{provider} {market} {symbol} {fn.__name__}: 失败 {type(e).__name__}")
+    ths = (cfg.get("sources") or {}).get("ths_finance") or {}
+    if ths.get("enabled") and ths.get("research_only", True):
+        from .ths_finance import run_market
+        out += run_market(store, ths, today, (libs or {}).get("ths_finance"))
     return out
