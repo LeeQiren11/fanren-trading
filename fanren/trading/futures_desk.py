@@ -34,6 +34,7 @@ from ..core.ledger import Account, LedgerError
 from ..core.matcher import Bar, Fill, Order, Reject, match_bar
 from ..core.risk import DayState, RiskLimits, check_breakers, check_order
 from ..data import futures as F
+from ..data import station
 from ..data.roll import RollState, must_leave, next_main
 from ..markets import load_market
 from ..markets.base import Fees, Instrument, d, round_price
@@ -126,6 +127,8 @@ class FuturesDesk:
         self.risk_per_trade = d(fut["risk_per_trade"])
         self.shadow_days = int(fut["shadow_days"])
         self.max_pending = int(fut["max_pending_bars"])
+        self.quality_window = int(fut.get("quality_window", 20))
+        self.jump_atr_mult = Decimal(str(fut.get("jump_atr_mult", "6")))
         self.risk_error = None
         try:
             self.limits = limits or RiskLimits.load()
@@ -220,6 +223,18 @@ class FuturesDesk:
             return False
         return last_bar_end < expected
 
+    def _clean(self, symbol: str, bars: list, source: str, now: datetime, rep: CycleReport,
+               period: str = "1h"):
+        """所有行情先过清洗站再入库：坏数据进隔离区，改写留记录，每根打质量标记。"""
+        inst = self.inst(symbol)
+        res = station.ingest_intraday(
+            self.store, self.mid, symbol, period, bars, source,
+            in_session=lambda ts: self.plugin.bar_in_session(ts, inst),
+            atr_mult=self.jump_atr_mult, now=now)
+        if res.summary():
+            rep.add(f"{symbol} 清洗：{res.summary()}")
+        return res
+
     def refresh(self, now: datetime, rep: CycleReport) -> None:
         for p in self.products:
             bars = [b for b in self.feed.signal_1h(p) if b.ts <= now]
@@ -227,10 +242,11 @@ class FuturesDesk:
                 raise StaleFeed(f"{p}: missing or stale closed signal bar")
             sym = self.series(p)
             bars = [F.IBar(sym, b.ts, b.open, b.high, b.low, b.close, b.volume, b.oi, b.trading_day) for b in bars]
-            self.store.upsert_ibars(self.mid, bars, "1h", "feed")
+            self._clean(sym, bars, "feed", now, rep)
             hourly = self._bars(sym, "1h", 800)
-            four = F.cn_4h(hourly) if self.mid == "futures_cn" else F.comex_4h(hourly)
-            self.store.upsert_ibars(self.mid, F.closed_only(four, now), "4h", "built")
+            four = F.closed_only(F.cn_4h(hourly) if self.mid == "futures_cn" else F.comex_4h(hourly), now)
+            self.store.upsert_ibars(self.mid, four, "4h", "built")
+            station.grade_aggregates(self.store, self.mid, sym, four, now=now)
             if self.mid == "futures_cn" and self.traded(p) is None:
                 self.update_roll(p, now.astimezone(self.plugin.tz).date(), rep)
         wanted = {self.traded(p) for p in self.products} | {m["symbol"] for _, m in self.metas()}
@@ -241,7 +257,17 @@ class FuturesDesk:
             if not bars or self._stale(bars[-1].ts, now, self.plugin, self.inst(sym)):
                 raise StaleFeed(f"{sym}: missing or stale closed contract bar")
             bars = [F.IBar(sym, b.ts, b.open, b.high, b.low, b.close, b.volume, b.oi, b.trading_day) for b in bars]
-            self.store.upsert_ibars(self.mid, bars, "1h", "feed")
+            self._clean(sym, bars, "feed", now, rep)
+
+    def quality_blocker(self, series: str, period: str, end: datetime, symbol: str) -> Optional[str]:
+        """开仓前查数据质量：信号窗口和成交合约的最新 K 线都必须是 A，否则不开仓（平仓不受影响）。"""
+        grade, why = station.window_grade(self.store, self.mid, series, period, end, self.quality_window)
+        if grade != "A":
+            return f"信号数据 {grade} 级：{why}"
+        grade, why = station.window_grade(self.store, self.mid, symbol, "1h", end, 1)
+        if grade != "A":
+            return f"合约数据 {grade} 级：{why}"
+        return None
 
     def update_roll(self, product: str, today: date, rep: CycleReport) -> None:
         key = f"roll:{self.mid}:{product}"
@@ -693,6 +719,10 @@ class FuturesDesk:
                     if self.risk_error:
                         self._log(bars[i].ts, team, full, sym, e.side, "风控拒绝", mode, self.risk_error, rep)
                         continue
+                    if dq := self.quality_blocker(self.series(p), period, bars[i].ts, sym):
+                        self._log(bars[i].ts, team, full, sym, e.side, "跳过", mode, dq, rep)
+                        self.store.put(mark, last_ts)
+                        continue
                     if paper and (blocker := self.entry_blocker(now)):
                         self._log(bars[i].ts, team, full, sym, e.side, "跳过", mode, blocker, rep)
                         continue
@@ -787,7 +817,7 @@ class FuturesDesk:
                     bars = [b for b in self.feed.contract_1h(symbol) if b.ts <= now]
                     bars = [F.IBar(symbol, b.ts, b.open, b.high, b.low, b.close,
                                    b.volume, b.oi, b.trading_day) for b in bars]
-                    self.store.upsert_ibars(self.mid, bars, '1h', 'exit-recovery')
+                    self._clean(symbol, bars, 'exit-recovery', now, rep)
                 except (F.SourceError, OSError, TimeoutError) as failure:
                     errors.append(f'{symbol}:{type(failure).__name__}')
             with self.store.tx():
