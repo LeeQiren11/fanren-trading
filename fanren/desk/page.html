@@ -281,6 +281,78 @@ body.biz .tcard{background:var(--panel)}body.biz .seatdots>i.on{box-shadow:none}
 .rules td{font-size:12px}
 @media (max-width:760px){.net3d{height:340px}.net3d .hud.r{display:none}.fnl .fs{grid-template-columns:80px 1fr 30px}}
 @media (prefers-reduced-motion:reduce){.fnl .fb i{animation:none}}
+
+/* ---- round 4: system live, mind-map network modes, replay, war room, looks (ideas from wedulab and God's Eye View; no code copied) ---- */
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:7px;overflow:hidden;vertical-align:middle}
+.seg button{all:unset;cursor:pointer;font-size:11px;padding:3px 9px;color:var(--dim);border-right:1px solid var(--line2)}
+.seg button:last-child{border-right:0}.seg button:hover{color:var(--txt)}
+.seg button.on{background:rgba(54,220,255,.14);color:#36dcff;box-shadow:inset 0 -2px 0 #36dcff}
+body.biz .seg button.on{background:#1a1a1a;color:#fff;box-shadow:inset 0 -2px 0 #fff}
+.hudf{position:relative}
+.hudf .br{position:absolute;width:16px;height:16px;border:0 solid #36dcff;opacity:.7;pointer-events:none;z-index:2}
+.hudf .br.tl{left:4px;top:4px;border-left-width:2px;border-top-width:2px}.hudf .br.tr{right:4px;top:4px;border-right-width:2px;border-top-width:2px}
+.hudf .br.bl{left:4px;bottom:4px;border-left-width:2px;border-bottom-width:2px}.hudf .br.bb{right:4px;bottom:4px;border-right-width:2px;border-bottom-width:2px}
+body.biz .hudf .br{border-color:#777}
+.sys .body{padding-top:4px}
+.sysw{display:grid;grid-template-columns:1fr 280px;gap:10px}
+.sysv{position:relative;height:440px;border:1px solid var(--line2);border-radius:8px;overflow:hidden;background:radial-gradient(ellipse at 50% 55%,rgba(54,220,255,.07),transparent 65%),#05080b}
+body.biz .sysv{background:#080808}
+.sysv canvas{position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
+.sysv .scan{position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(54,220,255,.035) 0 1px,transparent 1px 3px);mix-blend-mode:screen}
+.sysv .scan:after{content:"";position:absolute;left:0;right:0;height:60px;top:-60px;background:linear-gradient(180deg,transparent,rgba(54,220,255,.08),transparent);animation:sweep 6s linear infinite}
+@keyframes sweep{to{top:100%}}
+body.biz .sysv .scan,body.fx-off .sysv .scan{display:none}
+.tele{position:absolute;left:12px;top:10px;font:10.5px var(--mono);color:#4be3a0;letter-spacing:.06em;z-index:3}
+body.biz .tele{color:var(--dim)}
+.syscap{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);max-width:86%;font-size:12px;color:#e8f4ff;background:rgba(5,8,11,.78);border:1px solid rgba(54,220,255,.35);border-radius:6px;padding:4px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:3}
+body.biz .syscap{background:#111;border-color:#333;color:#ddd}
+.insp{border:1px solid var(--line2);border-radius:8px;padding:10px 12px;background:rgba(5,8,11,.55);font-size:12px;max-height:440px;overflow:auto}
+body.biz .insp{background:#0b0b0b}
+.insp .ih{display:flex;flex-direction:column;margin-bottom:6px}.insp .ih .dim{font:10px var(--mono);letter-spacing:.08em}.insp .ih b{font-size:16px;color:var(--txt)}
+.insp .in b{font-size:28px;font-family:var(--mono);color:#36dcff;margin-right:6px}.insp .in span{color:var(--dim)}
+body.biz .insp .in b{color:#fff}
+.insp .im{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;margin:6px 0}.insp .im span{display:block;color:var(--dim);font-size:10.5px}.insp .im b{font-family:var(--mono)}
+.insp .iev{margin-top:8px;border-top:1px dashed var(--line2);padding-top:6px}.insp .iev div{margin:3px 0;color:var(--ink);font-size:11.5px}
+.insp .iev .t{font-family:var(--mono);color:var(--mute);margin-right:4px}
+.replay{margin:8px 0 2px}
+.rbar{display:grid;grid-template-columns:repeat(24,1fr);gap:2px;height:34px;align-items:end}
+.rbar i{display:block;background:rgba(54,220,255,.35);border-radius:2px 2px 0 0;transition:background .3s}
+.rbar i.cur{background:#ffb547;box-shadow:0 0 8px #ffb547}
+body.biz .rbar i{background:#444}body.biz .rbar i.cur{background:#fff;box-shadow:none}
+.rcap{font-size:12px;color:var(--ink);margin-top:4px}.rcap b{color:#ffb547;font-family:var(--mono);margin-right:4px}
+body.biz .rcap b{color:#fff}
+.net3d{height:520px}
+.dpanel{width:min(980px,98vw)}
+.wflow{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:10px 0}
+.wflow .fl{border:1px solid var(--line2);border-radius:7px;padding:4px 10px;text-align:center;min-width:52px}
+.wflow .fl b{display:block;font:700 16px var(--mono);color:var(--cy)}.wflow .fl span{font-size:10.5px;color:var(--dim)}
+.wflow .ar{color:var(--mute);font-style:normal}
+.wnav{position:sticky;top:-16px;z-index:2;display:flex;gap:4px;flex-wrap:wrap;background:var(--panel);padding:8px 0;margin:10px 0 4px;border-bottom:1px solid var(--line2)}
+.wnav a{color:var(--dim);text-decoration:none;font-size:12px;border:1px solid var(--line2);border-radius:14px;padding:3px 11px}
+.wnav a:hover{color:var(--txt);border-color:var(--cy)}
+.wr{padding-top:6px}.wr h4{font-size:14px!important;color:var(--txt)!important}.wr h4 em{font-style:normal;font:10px var(--mono);color:var(--mute);margin-left:6px;letter-spacing:.06em}
+.wr h5{margin:10px 0 4px;font-size:12px;color:var(--dim)}
+.mtg{border:1px solid var(--line2);border-radius:8px;padding:8px 10px;margin:8px 0}
+.mh{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:6px}
+.ms{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.mseat{border-top:2px solid var(--s);background:rgba(10,16,32,.5);border-radius:6px;padding:6px 8px;font-size:12px;line-height:1.6}
+.mseat h5{margin:0 0 3px!important;color:var(--s)!important}
+body.biz .mseat{background:#0b0b0b}
+.pw{display:inline-block;width:54px;height:6px;border-radius:3px;background:var(--line);vertical-align:1px;margin-right:4px}.pw i{display:block;height:100%;border-radius:3px;background:var(--cy)}
+table.mini{width:100%;border-collapse:collapse;font-size:12px}table.mini td,table.mini th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left}table.mini th{color:var(--dim);font-weight:500}
+.memo{border-left:2px solid var(--vi);padding:4px 10px;margin:6px 0;font-size:12px;line-height:1.7;color:var(--ink)}
+.flags{display:flex;flex-direction:column;gap:4px}
+.empty{color:var(--mute);font-size:12px;border:1px dashed var(--line2);border-radius:6px;padding:8px 10px}
+@media(min-width:1100px){.mcards{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:980px){.sysw{grid-template-columns:1fr}.insp{max-height:none}.ms{grid-template-columns:1fr 1fr}}
+@media(max-width:760px){.sysv{height:340px}.net3d{height:380px}.ms{grid-template-columns:1fr}.syscap{font-size:11px}}
+@media (prefers-reduced-motion:reduce){.sysv .scan:after{animation:none;display:none}}
+/* looks: night vision, thermal, CRT (filters on the whole page, the canvases follow) */
+body.look-nvg main,body.look-nvg .top,body.look-nvg .ticker,body.look-nvg nav,body.look-nvg .drawer,body.look-nvg #space{filter:grayscale(1) sepia(1) hue-rotate(60deg) saturate(3.2) brightness(1.05)}
+body.look-flir main,body.look-flir .top,body.look-flir .ticker,body.look-flir nav,body.look-flir .drawer,body.look-flir #space{filter:grayscale(1) contrast(1.35) invert(.05) sepia(1) hue-rotate(-28deg) saturate(4)}
+body.look-crt main,body.look-crt .top,body.look-crt .ticker,body.look-crt nav,body.look-crt .drawer{filter:saturate(1.25) contrast(1.1)}
+body.look-crt:after{content:"";position:fixed;inset:0;pointer-events:none;z-index:80;background:repeating-linear-gradient(0deg,rgba(0,0,0,.18) 0 1px,transparent 1px 3px),radial-gradient(ellipse at center,transparent 60%,rgba(0,0,0,.45))}
+body.look-nvg:after{content:"";position:fixed;inset:0;pointer-events:none;z-index:80;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,20,0,.55))}
 </style>
 </head>
 <body>
@@ -353,7 +425,7 @@ const P=(title,en,body,extra="",cls2="")=>`<section class="p ${cls2}"><i class="
 const evChips=ids=>(ids||[]).map(id=>{const e=(AI().research||{}).evidence||{};const lab=(e[id]||{}).label||"";return `<span class="ev" title="${esc(lab)}">${esc(id)}</span>`}).join("");
 
 function nav(){
-  const tabs=["总览",AI_TAB,...snap.desks.map(d=>d.name),RISK_TAB,LEARN_TAB,SIM_TAB,...(snap.demo?[MAP_TAB]:[])];
+  const tabs=["总览",AI_TAB,...snap.desks.map(d=>d.name),RISK_TAB,LEARN_TAB,SIM_TAB];
   if(!tabs.includes(tab))tab="总览";
   const badge=t=>{const d=snap.desks.find(x=>x.name===t);return d?`<small>${d.open?"● 交易中":"休市"}</small>`:""};
   $("#nav").innerHTML=tabs.map(t=>`<button class="${t===tab?"on":""}" data-t="${esc(t)}">${esc(t)}${badge(t)}</button>`).join("");
@@ -441,51 +513,6 @@ function workflows(){
 const ORG=()=>AI().org||{hq:[],markets:[],seats:0,live:0,program:[],seat_names:[]};
 const MKC={futures:"#e8c26a",cn_a:"#ff4d6d",hk:"#19e3ff",us:"#a46bff"};
 const SEATC={bull:"#00ffa3",bear:"#ff2e6a",blind:"#ffb020",lead:"#ffffff"};
-/* Three tiers as geometry: HQ pentagon on top, the four market managers as a square, and the
-   15 desk groups on the outer ring, each a small tetrahedron of its four seats (lead on top). */
-function netModel(){
-  const o=ORG(), nodes=[], edges=[], TAU=Math.PI*2;
-  const Y={hq:-1.0,pm:-.22,g:.72}, R={hq:.42,pm:.66,g:1.22};
-  const add=n=>(nodes.push(n),nodes.length-1);
-  const hq=o.hq.map((s,i)=>{const a=-Math.PI/2+i*TAU/5;return add({x:Math.cos(a)*R.hq,y:Y.hq,z:Math.sin(a)*R.hq,c:s.key==="cio"?"#e8c26a":"#a46bff",
-    live:s.live,calls:s.calls,ok:s.ok,size:s.key==="cio"?7:5.5,label:s.name,sub:s.calls?`${s.ok}/${s.calls} 次`:s.view})});
-  hq.forEach((h,i)=>edges.push({a:h,b:hq[(i+1)%hq.length]}));
-  const cio=hq[0];
-  const nG=o.markets.reduce((n,m)=>n+m.groups.length,0), step=TAU/Math.max(1,nG+o.markets.length);
-  let ang=-Math.PI/2+step/2;
-  const pms=o.markets.map((m,mi)=>{
-    const c=MKC[m.key]||"#19e3ff", span=(m.groups.length-1)*step, mid=ang+span/2;
-    const pm=add({x:Math.cos(mid)*R.pm,y:Y.pm,z:Math.sin(mid)*R.pm,c,live:m.pm.live,calls:m.pm.calls,ok:m.pm.ok,size:6,label:m.name,sub:m.pm.calls?`经理 ${m.pm.ok}/${m.pm.calls} 次`:"投资经理"});
-    if(cio!=null)edges.push({a:pm,b:cio});
-    m.groups.forEach(gp=>{
-      const cx=Math.cos(ang)*R.g, cz=Math.sin(ang)*R.g, s=.085, idx={};
-      gp.seats.forEach(st=>{
-        let p;if(st.key==="lead")p=[cx,Y.g-s*1.5,cz];
-        else{const k={bull:0,bear:1,blind:2}[st.key]||0,b=ang+k*TAU/3;p=[cx+Math.cos(b)*s,Y.g+s*.6,cz+Math.sin(b)*s]}
-        idx[st.key]=add({x:p[0],y:p[1],z:p[2],c:st.key==="lead"?c:SEATC[st.key],live:st.live,calls:st.calls,ok:st.ok,size:st.key==="lead"?3.4:2.6,
-          label:st.key==="lead"?gp.name:"",sub:""});
-      });
-      const ks=Object.keys(idx);
-      for(let i=0;i<ks.length;i++)for(let j=i+1;j<ks.length;j++)edges.push({a:idx[ks[i]],b:idx[ks[j]]});
-      if(idx.lead!=null)edges.push({a:idx.lead,b:pm});
-      ang+=step;
-    });
-    ang+=step;
-    return pm;
-  });
-  pms.forEach((p,i)=>edges.push({a:p,b:pms[(i+1)%pms.length]}));
-  edges.forEach(e=>e.live=nodes[e.a].live&&nodes[e.b].live);
-  return {nodes,edges,rings:[{y:Y.hq,r:R.hq,c:"#a46bff"},{y:Y.pm,r:R.pm,c:"#e8c26a",dash:[4,6]},{y:Y.g,r:R.g,c:"#19e3ff",dash:[2,5]}]};
-}
-function network(){
-  const o=ORG(), u=AI().usage||{};
-  const legend=`<span><i style="background:#e8c26a"></i>首席投资官</span><span><i style="background:#a46bff"></i>总部</span><span><i style="background:${SEATC.bull}"></i>多方</span><span><i style="background:${SEATC.bear}"></i>反方</span><span><i style="background:${SEATC.blind}"></i>盲点员</span><span><i style="background:#fff"></i>主理人</span><span><i class="hollow"></i>还没有调用记录</span>`;
-  return `<div class="net3d"><canvas class="net3dc" role="img" aria-label="AI 团队网络：总部 ${o.hq.length} 席、${o.markets.length} 位市场投资经理、${o.markets.reduce((n,m)=>n+m.groups.length,0)} 个品种小组，${o.live} 个席位过去 24 小时有调用"></canvas>
-    <div class="hud">编制 ${esc(o.version||"V2")} · <b>${esc(o.live)}</b>/${esc(o.seats)} 席在线 · 24h 调用 <b>${esc(u.calls||0)}</b></div>
-    <div class="hud r">上层 总部 5 席 · 中层 4 位投资经理 · 外环 ${o.markets.reduce((n,m)=>n+m.groups.length,0)} 个小组 × 4 席</div></div>
-    <div class="nlegend">${legend}</div>
-    <div class="sub">实心发光 = 过去 24 小时这个席位有 AI 调用记录；空心 = 还没调用过，不代表在干活。光点沿线从小组流向投资经理、再到总部。拖动可以转动。</div>`;
-}
 /* ---------- team cards + drawer (borrowed from 魔爪 团队总览) ---------- */
 function teamCards(){
   const o=ORG();
@@ -494,22 +521,9 @@ function teamCards(){
     <div class="tcards">${m.groups.map(gp=>`<button class="tcard" data-g="${esc(gp.key)}"><b>${esc(gp.name)}</b>
       <div class="seatdots">${gp.seats.map(s=>`<i class="${s.live?"on":""}" style="--s:${SEATC[s.key]==="#ffffff"?MKC[m.key]:SEATC[s.key]}" title="${esc(s.name+(s.live?` · 24h ${s.ok}/${s.calls} 次`:" · 无调用"))}"></i>`).join("")}
         <span class="prog">${gp.program.map(p=>`<i class="${p.live?"on":""}" title="${esc((o.program.find(x=>x.key===p.key)||{}).name||p.key)}"></i>`).join("")}</span></div>
-      <small>7 天提案 <b>${esc(gp.proposals_7d)}</b> · 24h 调用 <b>${esc(gp.calls)}</b></small></button>`).join("")}</div></div>`).join("")
-    +`<div class="sub" style="margin-top:6px">四个圆点 = 多方 / 反方 / 盲点员 / 主理人；三个小方块 = 量化检验 / 执行 / 硬风控（程序，不是 AI）。期货小组的提案按合约品种归组；股票小组要等编制落地后按组记录。</div>`;
+      <small>${gp.trading?`7 天提案 <b>${esc(gp.proposals_7d)}</b> · 24h 发言 <b>${esc(gp.calls)}</b>`:`未开始交易 · 只参加研究早会`}</small></button>`).join("")}</div></div>`).join("")
+    +`<div class="sub" style="margin-top:6px">四个圆点 = 多方 / 反方 / 盲点员 / 主理人；三个小方块 = 量化检验 / 执行 / 硬风控（程序，不是 AI）。期货小组按自己负责的合约归组；股票小组还没有模拟盘交易，先只参加研究早会。</div>`;
 }
-function groupDrawer(key){
-  const o=ORG();let m,gp;o.markets.forEach(x=>x.groups.forEach(y=>{if(y.key===key){m=x;gp=y}}));
-  if(!gp)return "";
-  const rows=((AI().verdicts||{}).recent||[]).filter(r=>m.key==="futures"&&groupOfSym(r.symbol)===key);
-  return `<div class="dhd"><span class="dot" style="background:${MKC[m.key]}"></span><h2>${esc(gp.name)}</h2><span class="dim">${esc(m.name)} · 投资经理${m.pm.live?"在线":"无调用"}</span><button class="x" id="dclose">关闭 ✕</button></div>
-    <div class="dk">${gp.seats.map(s=>`<div style="border-color:${s.live?SEATC[s.key]==="#ffffff"?MKC[m.key]:SEATC[s.key]:"var(--line2)"}"><span>${esc(s.name)} · ${esc(s.view)}</span><b class="${s.live?"up":"dim"}">${s.live?`${s.ok}/${s.calls}`:"无调用"}</b><small>${esc(s.power)}</small></div>`).join("")}
-      ${gp.program.map(p=>{const d=o.program.find(x=>x.key===p.key)||{};return `<div><span>${esc(d.name)} · 程序</span><b class="${p.live?"up":"dim"}">${p.live?"有记录":"无记录"}</b><small>${esc(d.duty)}</small></div>`}).join("")}</div>
-    <div class="sub" style="margin:8px 0">一份提案 4 次 AI 调用：多方、反方、盲点员各自独立写（互相看不到），主理人最后发言，按各席位过去的命中率加权。</div>
-    <h4>本组最近的决策</h4>${rows.length?`<div class="trace">${rows.map(r=>`<div class="sub">${hm(r.ts)} ${esc(r.symbol)} ${r.side==1?"多":"空"} → <b>${esc((VERD[r.verdict]||VERD.other)[0])}</b> ${esc(String(r.reason||"").split("｜")[0])}</div>`).join("")}</div>`:`<div class="empty">7 天内没有记录</div>`}`;
-}
-function groupOfSym(sym){const h=(String(sym||"").match(/^[A-Za-z]+/)||[""])[0];const T={"fut.metal":"au ag MGC SIL GC SI","fut.base":"cu al zn ni sn pb HG","fut.index":"IF IH IC IM"};
-  for(const k in T)if(T[k].split(" ").includes(h))return k;return null}
-function openDrawer(key){const d=$("#drawer");if(!d)return;$("#dpanel").innerHTML=groupDrawer(key);d.classList.add("on");const x=$("#dclose");if(x)x.onclick=()=>d.classList.remove("on")}
 /* ---------- funnel + pulse (borrowed from 魔爪 今日漏斗 / 决策脉冲) ---------- */
 function funnelPanel(){
   const f=AI().funnel;if(!f)return `<div class="empty">没有数据</div>`;
@@ -578,12 +592,11 @@ function traceRows(market){
 }
 function overview(){
   const a=AI();
-  return `<section class="p sweep"><h3>驾驶舱 <em>COCKPIT · 钱包 · 今日研判 · AI 把关</em><span class="r dim">${esc(snap.mode)} · 更新 ${esc(String(snap.generated).slice(11,19))} UTC</span></h3>
+  return `${systemLive()}<section class="p sweep"><h3>驾驶舱 <em>COCKPIT · 钱包 · 今日研判 · AI 把关</em><span class="r dim">${esc(snap.mode)} · 更新 ${esc(String(snap.generated).slice(11,19))} UTC</span></h3>
       <div class="body"><div class="hero">${heroWallet()}${heroResearch()}${heroGate()}</div></div></section>
-    ${P("工作流全景","WORKFLOWS · 8 个环节：情报 → 研究 → 关卡 → 签署 → 决策 → 风控 → 执行 → 复盘，复盘回到情报形成闭环",workflows(),`<span class="dim">数字都来自系统记录</span>`)}
-    <div class="g"><div class="c7">${P("AI 团队网络","三层编制 · 总部 → 投资经理 → 品种小组 · 拖动转动",network(),`<span class="dim">编制 ${esc(ORG().version||"")}</span>`)}</div>
-      <div class="c5">${P("四个市场","点卡片进入市场页",marketCards())}</div></div>
-    ${P("团队总览","15 个品种小组 · 点卡片看席位和本组决策",teamCards())}
+    ${P("AI 团队网络","思维导图 · 总部 → 投资经理 → 品种小组 → 席位",network(),netModes())}
+    ${P("四个市场","点卡片进入市场页",marketCards())}
+    ${P("团队总览","15 个品种小组 · 点卡片进作战室：开会记录、学习、分析、策略落地和应用",teamCards())}
     <div class="g"><div class="c6">${P("今日漏斗","FUNNEL · 24 小时每一关剩多少",funnelPanel())}</div>
       <div class="c6">${P("决策脉冲","PULSE · 24 小时 · AI 调用 / 决策 / 成交",pulsePanel())}</div></div>
     <div class="g"><div class="c7">${P("多空辩论","DEBATE · 最后一轮 + 主管裁决",debate(false),`<a href="#" class="cy" id="go_ai">看完整辩论 →</a>`)}</div>
@@ -638,7 +651,7 @@ function aiTab(){
   return `${P("工作流全景","WORKFLOWS",workflows())}
     <div class="g"><div class="c7">${P("多空辩论 · 完整记录","分析员 → 多方 / 空方两轮 → 研究主管；每条结论都带证据编号，悬停看出处",debate(true))}</div>
       <div class="c5">${P("三层编制","V2 · 69 个 AI 席位 · 亮点 = 24 小时有调用",rosterTable())}${P("今日 AI 研判","每个市场 7 天上涨概率",AI().research?viewRows(AI().research.markets):'<div class="empty">还没有报告</div>')}</div></div>
-    ${P("AI 团队网络","三层几何 · 拖动转动",network())}
+    ${P("AI 团队网络","思维导图 · 三种看法 · 可回放 24 小时",network(),netModes())}
     <div class="g"><div class="c7">${P("议事厅","COUNCIL · 现在：多方 · 反方 · 账户风险 → 主席；编制落地后：多方 · 反方 · 盲点员 → 主理人",council())}</div>
       <div class="c5">${P("AI 把关 · 7 天","放行 / 半仓 / 否决 / 风控拒绝",donut((AI().verdicts||{}).counts||{}))}${P("AI 用量","24 小时 · 按角色",usageBars())}</div></div>
     <div class="g"><div class="c4">${P("研究战绩与想法","7 天后按锚定标的打分",record())}</div>
@@ -702,7 +715,7 @@ function futBlock(m){
       <div class="c6">${P("决策日志","DECISION LOG",f.decisions.length?`<table><tr><th>时间</th><th>团队</th><th>招式</th><th>合约</th><th>动作</th><th>账户</th><th>原因</th></tr>${f.decisions.map(x=>`<tr><td>${hm(x.ts)}</td><td>${esc(x.team)}</td><td>${esc(x.setup)}</td><td>${esc(x.symbol)} <span class="${x.side==1?"up":"down"}">${x.side==1?"多":"空"}</span></td><td>${esc(x.action)}</td><td class="sub">${esc(MODE[x.mode]||x.mode)}</td><td class="sub" title="${esc(x.reason)}">${esc(String(x.reason||"").slice(0,40))}</td></tr>`).join("")}</table>`:`<div class="empty">还没有决策记录</div>`)}</div></div>`;
 }
 /* ---------- tab: 风控与关卡 ---------- */
-const RISK_TAB="风控与关卡", LEARN_TAB="学习进化", MAP_TAB="版面地图";
+const RISK_TAB="风控与关卡", LEARN_TAB="学习进化";
 const PEND=`<i class="pend">待定 · 等你决定要不要显示</i>`;
 function riskReasons(){
   const r=AI().risk_reasons||[];
@@ -744,72 +757,20 @@ function sourceHealth(){
   const w=(AI().workflows||[]).find(s=>s.en==="INTEL");
   return w?`<div class="mx" style="display:flex;gap:14px;flex-wrap:wrap">${w.metrics.map(([k,v])=>`<div><span class="dim" style="font-size:11px">${esc(k)}</span><b style="display:block">${esc(v)}</b></div>`).join("")}</div>`:`<div class="empty">没有数据源记录</div>`;
 }
+function thsSlot(){
+  return `<div class="ghost" style="margin-top:8px"><b>同花顺 ThsFund（国内数据端）</b> <i class="pend" style="border-color:#c98a1a;color:#c98a1a">待接</i><br>你要接的国内数据仓库，另外在评估许可证和接法；接好后在这里显示它今天抓了多少、失败多少，和其他来源一样进质检。</div>`;
+}
 function learnTab(){
   const ghost=(t,body)=>`<div class="ghost">${body}</div>`;
   return `<div class="sub" style="margin-bottom:10px">这一页的大部分面板来自「自主学习进化与数据清洗」方案。你还没决定要不要在交易台上显示，所以先留好位置、写清楚会显示什么，不放任何编出来的数字。</div>
     <div class="g"><div class="c6">${P("学习雷达","LEARNING · 想法 → 八道关卡",record())}</div>
-      <div class="c6">${P("数据源状态","今天抓了多少、失败多少（真实记录）",sourceHealth())}
+      <div class="c6">${P("数据源状态","今天抓了多少、失败多少（真实记录）",sourceHealth()+thsSlot())}
         ${P("来源可信度",`SOURCES ${PEND}`,ghost("",`每个来源一个分数，起点按等级：A 官方 0.8、B 期刊与机构 0.6、C 媒体与预印本 0.5、D 博主 0.4；之后按它说过的话事后对不对更新。<table><tr><td>来源</td><td>等级</td><td>可信度</td><td>近 20 条命中</td><td>状态</td></tr><tr><td colspan="5" class="dim">接上数据后每个来源一行；降到 D 以下停抓</td></tr></table>`))}</div></div>
     <div class="g"><div class="c6">${P("数据质检站",`QC · A/B/Q/X 质量标记 ${PEND}`,ghost("",`<table><tr><td><b class="up">A 可交易</b></td><td>全部检查通过，主备两源一致 → 能开仓</td></tr><tr><td><b class="cy">B 只研究</b></td><td>降级源或两源对不上 → 不能开仓，平仓照常</td></tr><tr><td><b class="warn">Q 待确认</b></td><td>跳变或尖刺，等下一根 K 线</td></tr><tr><td><b class="down">X 坏数据</b></td><td>进隔离区，只给人看</td></tr></table><div style="margin-top:6px">会显示：各市场今天 A/B/Q/X 各多少根、隔离区最近 10 条和原因、被修订过的 K 线。</div>`))}</div>
       <div class="c6">${P("退役记录",`RETIRED ${PEND}`,ghost("",`上线后每天对比模拟盘和回测，触发任一条就退回影子（方案里的建议值，等你定）：<table><tr><td>模拟盘回撤</td><td>超过回测最大回撤 1.5 倍</td></tr><tr><td>最近 20 笔平均收益</td><td>小于 0 且 t 值低于 -1</td></tr><tr><td>信号一致率</td><td>低于 80%</td></tr><tr><td>实际滑点</td><td>连续 2 周超过成本模型 2 倍</td></tr><tr><td>累计偏离（CUSUM）</td><td>越过 3 个标准差</td></tr></table><div style="margin-top:6px">会显示：退役的招式、触发了哪一条、退役日期；退役的不能原名复活。</div>`))}</div></div>
     <div class="g"><div class="c4">${P("知识库",`精华与糟粕 ${PEND}`,ghost("",`小模式由代码按证据打分：分数 =（支持 + 1）÷（支持 + 反对 + 2）。证据够 3 条且 ≥ 0.6 为精华，够 4 条且 &lt; 0.25 为糟粕。原则每周由 AI 改写，必须引用小模式。`))}</div>
       <div class="c4">${P("实盘对回测",`LIVE vs BACKTEST ${PEND}`,ghost("",`每个上线招式一条线：模拟盘实际收益叠在同期回放收益上，偏离越大越接近退役线。`))}</div>
       <div class="c4">${P("机构展望 · 新闻池",`INTEL ${PEND}`,ghost("",`机构官网公开版观点，每条附原文句子；新闻每小时一批，去重后打标签，事后回填市场反应。只作背景，不触发开仓。`))}</div></div>`;
-}
-/* ---------- tab: 版面地图（只在演示里显示） ---------- */
-const MAPROWS=[
- ["顶栏指标","改造","四市场版：系统心跳、开市数、AI 调用、7 天把关、告警；情绪温度待接"],
- ["行情跑马灯","保留","四市场权益、投研结论、主力合约、最新决策"],
- ["AI 团队网络","改造","按 V2 编制做成三层几何 3D：总部五边形、4 位投资经理、15 个小组四面体；空心 = 没有调用"],
- ["团队总览 + 团队抽屉","改造","15 个品种小组卡片，点开看 4 个 AI 席位、3 个程序席位和本组决策"],
- ["工作流全景 / 流水线","保留","8 个环节合成一条传送带，复盘回到情报"],
- ["钱包 / 盈亏英雄区","改造","按币种分开记，人民币、港币、美元不相加"],
- ["累计盈亏 · 逐日 · 分账本","改造","每个市场一条权益曲线，阴影是回撤"],
- ["账户","改造","并进每个市场页"],
- ["决策脉冲","保留","24 小时每小时的决策、AI 调用、成交"],
- ["今日漏斗与对账","保留","漏斗放总览和风控页；对账（净仓对保护量）在期货块"],
- ["决策流水线 / 决策流 / 交易申请","保留","一行看完：信号 → 投资经理 → 风控 → 执行"],
- ["系统日志","保留","决策、AI 调用、任务、成交、告警合在一起"],
- ["研究部","保留","分析员 → 多空两轮 → 研究主管裁决，每条带证据编号"],
- ["前瞻研判","保留","每个市场 7 天上涨概率，7 天后打分（命中率、Brier）"],
- ["会议纪要","保留","早会纪要"],
- ["多空委员会","改造","议事厅；编制落地后换成 多方 · 反方 · 盲点员 · 主理人"],
- ["基金团队（组织与额度）","改造","AI 工作台里的三层编制表；今日额度等首席投资官上线"],
- ["关卡与优势","改造","八道关卡 + 每市场每季度 40 次试验预算，放风控与关卡页"],
- ["排行榜","改造","小组排行（收益 ÷ 回撤），等各组有成交"],
- ["套利组","改造","期货跨品种套利组、港股 AH 价差组，等小组上线"],
- ["学习雷达","改造","规则想法队列（已有）；论文侦察等数据清洗方案"],
- ["商务版主题","保留","霓虹 / 商务一键切换"],
- ["动效开关","改造","高 / 低 / 关三档，手机和低配电脑自动降档"],
- ["K 线图（进出场、止损）","待接","K 线数据已有，下一步把进出场画上去"],
- ["R 倍数","待接","要每笔记下初始风险"],
- ["波动率预测","待接","期货改用 ATR 分档，可由 K 线算"],
- ["短线信号梯","待接","期货 1H 组信号打分"],
- ["拥挤度梯","待接","改成期货持仓量和基差，要接持仓数据"],
- ["交易品种热力","待接","四市场品种池涨跌，要接行情快照"],
- ["数据质检站","待定","A/B/Q/X 质量标记、隔离区，等你定数据清洗方案"],
- ["市场情报（新闻池、情绪温度）","待定","新闻池等数据清洗；情绪温度要先把每天结果入库"],
- ["机构年度展望","待定","数据清洗方案第 6 步"],
- ["知识库","待定","精华与糟粕，数据清洗方案第 3 步"],
- ["进化与复盘","待定","并进学习进化页，含退役记录"],
- ["模式记忆","待定","凡人修仙还没有这个模块"],
- ["爆仓漩涡 / 爆仓连锁强度","不搬","币圈永续特有的数据"],
- ["影子跟单（外部带单员）","不搬","股票和期货没有公开带单数据；改看自己招式的影子观察 7 天"],
- ["控制（暂停、紧急平仓）","不搬","交易台保持只读，操作走服务器命令，网页被盗也下不了单"],
- ["四个市场 + 市场页","新增","开市状态、预检、换月、本市场关卡和决策"],
- ["风控与关卡页","新增","拒绝原因、告警熔断、试验预算、硬规则"],
- ["学习进化页","新增","数据源状态、来源可信度、质检、退役、知识库的位置"],
- ["论点账本","新增","每个持仓写明什么价格说明判断错了"],
- ["AI 用量","新增","按角色的调用次数、成功率、tokens"],
- ["Saxo 模拟账户","新增","券商 SIM 只读快照"],
- ["还没有真实数据的面板","新增","诚实列出哪些面板还空着、为什么"],
- ["实盘对回测","新增","成熟量化产品的常见做法，也是退役的依据（待定）"]];
-function mapTab(){
-  const K={"保留":"keep","改造":"mod","新增":"new","不搬":"drop","待定":"pend","待接":"wait"};
-  const n={};MAPROWS.forEach(r=>n[r[1]]=(n[r[1]]||0)+1);
-  return P("版面地图","魔爪 36 个面板 + 顶栏 / 抽屉 / 控制区，逐个决定去留（这一页只在演示预览里出现）",
-    `<div class="mapsum">${Object.keys(K).map(k=>`<div><span class="st-${K[k]}">${k}</span><b>${n[k]||0}</b></div>`).join("")}</div>
-     <table class="mapt">${MAPROWS.map(([a,b,c])=>`<tr><td>${esc(a)}</td><td><b class="st-${K[b]}">${esc(b)}</b></td><td class="wrap">${esc(c)}</td></tr>`).join("")}</table>`);
 }
 /* ---------- AI 工作台: three-tier roster table ---------- */
 function rosterTable(){
@@ -818,10 +779,233 @@ function rosterTable(){
   return `<table><tr><th colspan="3">总部 ${o.hq.length} 席</th></tr>${o.hq.map(s=>`<tr><td>${dot(s)}<b>${esc(s.name)}</b></td><td>${esc(s.view)}</td><td class="sub wrap">${esc(s.duty)}${s.calls?` · 24h ${s.ok}/${s.calls}`:""}</td></tr>`).join("")}
     <tr><th colspan="3">市场层 ${o.markets.length} 席 + 品种小组 ${o.markets.reduce((n,m)=>n+m.groups.length,0)} 组 × 4 席</th></tr>
     ${o.markets.map(m=>`<tr><td>${dot(m.pm)}<b style="color:${MKC[m.key]}">${esc(m.name)}</b> 投资经理</td><td>${m.groups.length} 组</td><td class="sub wrap">${m.groups.map(g=>esc(g.name)).join("、")}</td></tr>`).join("")}</table>
-    <div class="sub" style="margin-top:6px">每组：${o.seat_names.map(s=>`${esc(s.name)}（${esc(s.view)}）`).join("、")}；另有 ${o.program.map(p=>esc(p.name)).join("、")} 三个程序席位。合计 ${esc(o.seats)} 个 AI 席位，小组只在有提案时开会。席位名单等编制那边落地后以它为准。</div>`;
+    <div class="sub" style="margin-top:6px">每组：${o.seat_names.map(s=>`${esc(s.name)}（${esc(s.view)}）`).join("、")}；另有 ${o.program.map(p=>esc(p.name)).join("、")} 三个程序席位。合计 ${esc(o.seats)} 个 AI 席位，小组只在有提案时开会。名单来源：${esc(o.source||"")}。</div>`;
 }
 (()=>{const d=document.getElementById("drawer");if(!d)return;d.addEventListener("click",e=>{if(e.target===d)d.classList.remove("on")});
   document.addEventListener("keydown",e=>{if(e.key==="Escape")d.classList.remove("on")})})();
+/* ===================== 系统运行全景 · AI 团队思维导图 · 小组作战室 ===================== */
+/* Ideas borrowed (no code copied): wedulab packet lab (every hop visible, an inspector panel, a
+   transmission bar), wedulab battle maps (staged replay with subtitles), God's Eye View (MIT) HUD look. */
+const NETM={map:"思维导图",tree:"逻辑树",sand:"战役沙盘"};
+let netMode=(()=>{try{return localStorage.getItem("fanren_netmode")}catch(e){return null}})()||"map";
+if(!NETM[netMode])netMode="map";
+let replayOn=false;
+function netModes(){
+  return `<span class="seg">${Object.keys(NETM).map(k=>`<button data-nm="${k}" class="${k===netMode?"on":""}">${NETM[k]}</button>`).join("")}<button data-rp="1" class="${replayOn?"on":""}" title="第四维：按小时回放过去 24 小时谁在发言">⏱ 时间回放</button></span>`;
+}
+function setNetMode(m){netMode=NETM[m]?m:"map";try{localStorage.setItem("fanren_netmode",netMode)}catch(e){}
+  document.querySelectorAll("[data-nm]").forEach(b=>b.classList.toggle("on",b.dataset.nm===netMode));if(window.FX)FX.net()}
+function setReplay(on){replayOn=on;document.querySelectorAll("[data-rp]").forEach(b=>b.classList.toggle("on",on));
+  document.querySelectorAll(".replay").forEach(r=>r.hidden=!on);if(window.FX)FX.replay(on)}
+
+/* ---------- the roster as one flat list of seats with names ---------- */
+function seatsFlat(){
+  const o=ORG(), out=[];
+  o.hq.forEach(s=>out.push({name:s.name,hours:s.hours||[],tier:"hq"}));
+  o.markets.forEach(m=>{out.push({name:m.pm.name,hours:m.pm.hours||[],tier:"pm"});
+    m.groups.forEach(g=>g.seats.forEach(s=>out.push({name:g.name+"·"+s.name.replace("研究员",""),group:g.name,hours:s.hours||[],tier:"seat"})))});
+  return out;
+}
+function hourTotals(){const t=Array(24).fill(0);seatsFlat().forEach(s=>s.hours.forEach((v,i)=>t[i]+=v||0));return t}
+function replayCaption(h){
+  const now=new Date(), at=new Date(now.getTime()-(23-h)*3600e3);
+  const hh=at.toLocaleTimeString("zh-CN",{timeZone:"Asia/Shanghai",hour:"2-digit",minute:"2-digit",hour12:false}).slice(0,2);
+  const on=seatsFlat().filter(s=>(s.hours[h]||0)>0);
+  const by={};on.forEach(s=>{const k=s.group||s.name;by[k]=(by[k]||0)+s.hours[h]});
+  const parts=Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([k,v])=>`${k} ${v} 次`);
+  return `<b>北京时间 ${hh}:00</b>　${parts.length?`发言：${esc(parts.join("、"))}${Object.keys(by).length>5?" 等":""}`:"这一小时没有席位发言"}`;
+}
+window.onReplayHour=h=>{document.querySelectorAll(".replay .rcap").forEach(c=>c.innerHTML=replayCaption(h));
+  document.querySelectorAll(".replay .rbar i").forEach((b,i)=>b.classList.toggle("cur",i===h))};
+
+/* ---------- AI team network: three mind-map layouts ---------- */
+function network(){
+  const o=ORG(), u=AI().usage||{}, nG=o.markets.reduce((n,m)=>n+m.groups.length,0), tot=hourTotals(), mx=Math.max(1,...tot);
+  const legend=`<span><i style="background:#e8c26a"></i>首席投资官</span><span><i style="background:#a46bff"></i>总部</span><span><i style="background:${SEATC.bull}"></i>多方</span><span><i style="background:${SEATC.bear}"></i>反方</span><span><i style="background:${SEATC.blind}"></i>盲点员</span><span><i style="background:#fff"></i>主理人</span><span><i class="hollow"></i>还没有发言记录</span>`;
+  return `<div class="net3d hudf"><canvas class="net3dc" role="img" aria-label="AI 团队网络：总部 ${o.hq.length} 席、${o.markets.length} 位市场投资经理、${nG} 个品种小组，${o.live} 个席位过去 24 小时有发言"></canvas>
+    <i class="br tl"></i><i class="br tr"></i><i class="br bl"></i><i class="br bb"></i>
+    <div class="hud">编制 ${esc(o.version||"V2")} · <b>${esc(o.live)}</b>/${esc(o.seats)} 席 24h 有发言 · AI 调用 <b>${esc(u.calls||0)}</b></div>
+    <div class="hud r">总部 ${o.hq.length} · 投资经理 ${o.markets.length} · 小组 ${nG} × 4</div></div>
+    <div class="replay" ${replayOn?"":"hidden"}><div class="rbar">${tot.map((v,i)=>`<i style="height:${Math.max(4,v/mx*100)}%" title="${i}"></i>`).join("")}</div><div class="rcap">${replayCaption(23)}</div></div>
+    <div class="nlegend">${legend}</div>
+    <div class="sub">实心发光 = 过去 24 小时这个席位有发言记录；空心 = 还没发言。光点从席位流向小组、投资经理，再到首席投资官。拖动可以转动；「时间回放」按小时重放过去 24 小时。</div>`;
+}
+function netModel(){
+  const o=ORG(), nodes=[], edges=[], TAU=Math.PI*2, add=n=>(nodes.push(n),nodes.length-1);
+  const mk=(s,c,size,label,kind)=>({c,live:!!s.live,calls:s.calls||0,ok:s.ok||0,hours:s.hours||[],size,label,kind,sub:s.calls?`${s.ok}/${s.calls} 次`:""});
+  const cioS=o.hq.find(h=>h.key==="cio")||o.hq[0]||{};
+  const rest=o.hq.filter(h=>h!==cioS);
+  const nG=o.markets.reduce((n,m)=>n+m.groups.length,0);
+  let bg={type:netMode};
+  if(netMode==="map"){
+    // radial mind map on a tilted disc: CIO in the middle, HQ and managers, groups, then seats
+    const root=add({...mk(cioS,"#e8c26a",8,cioS.name||"首席投资官","root"),x:0,y:-.06,z:0});
+    const W=nG+2.4, unit=TAU/W; let a=-Math.PI/2-1.2*unit;
+    const pol=(ang,r,y)=>({x:Math.cos(ang)*r,y,z:Math.sin(ang)*r});
+    const arc=(ang,r)=>({ctrl:[pol(ang,r,0)]});
+    rest.forEach((h,i)=>{const ang=a+(i+.5)*2.4*unit/rest.length;const n=add({...mk(h,"#a46bff",5,h.name,"hq"),...pol(ang,.5,-.03)});edges.push({a:n,b:root,...arc(ang,.12)})});
+    a+=2.4*unit;
+    o.markets.forEach(m=>{const c=MKC[m.key]||"#19e3ff", span=m.groups.length*unit, mid=a+span/2;
+      const pm=add({...mk(m.pm,c,6.2,m.name,"pm"),...pol(mid,.5,0)});edges.push({a:pm,b:root,...arc(mid,.12)});
+      m.groups.forEach((gp,gi)=>{const ga=a+(gi+.5)*unit;
+        const gs={live:gp.seats.some(s=>s.live),calls:gp.calls,ok:gp.seats.reduce((n,s)=>n+s.ok,0),hours:gp.seats.reduce((t,s)=>t.map((v,i)=>v+((s.hours||[])[i]||0)),Array(24).fill(0))};
+        const g=add({...mk(gs,c,4,gp.name,"group"),...pol(ga,.98,.02),dim:!gp.trading});edges.push({a:g,b:pm,...arc(ga,.6)});
+        gp.seats.forEach((s,si)=>{const sa=ga+(si-1.5)*unit*.22;const n=add({...mk(s,s.key==="lead"?c:SEATC[s.key],2.5,"","seat"),...pol(sa,1.3,.05)});edges.push({a:n,b:g,...arc(sa,1.08)})});
+      });a+=span;});
+    bg.rings=[.5,.98,1.3];
+  }else if(netMode==="tree"){
+    // logic chart, left to right: CIO → HQ / managers → groups → four seats
+    const rows=rest.length+nG, gap=1.9/Math.max(1,rows-1); let r=0;
+    const Y=()=>-.95+(r++)*gap, X=[-1.3,-.62,.12,.82];
+    const root=add({...mk(cioS,"#e8c26a",7.5,cioS.name||"首席投资官","root"),x:X[0],y:0,z:0});
+    const cub=(A,B)=>({ctrl:[{x:(A.x+B.x)/2,y:A.y,z:A.z},{x:(A.x+B.x)/2,y:B.y,z:B.z}]});
+    rest.forEach(h=>{const n={...mk(h,"#a46bff",4.6,h.name,"hq"),x:X[1],y:Y(),z:0};const i=add(n);edges.push({a:i,b:root,...cub(nodes[root],n)})});
+    o.markets.forEach(m=>{const c=MKC[m.key]||"#19e3ff";const ys=m.groups.map(()=>Y()),pmn={...mk(m.pm,c,6,m.name,"pm"),x:X[1],y:ys.reduce((a,b)=>a+b,0)/ys.length,z:0};
+      const pm=add(pmn);edges.push({a:pm,b:root,...cub(nodes[root],pmn)});
+      m.groups.forEach((gp,gi)=>{const gs={live:gp.seats.some(s=>s.live),calls:gp.calls,ok:0,hours:[]};
+        const gn={...mk(gs,c,4,gp.name,"group"),x:X[2],y:ys[gi],z:0,dim:!gp.trading};const g=add(gn);edges.push({a:g,b:pm,...cub(pmn,gn)});
+        gp.seats.forEach((s,si)=>{const sn={...mk(s,s.key==="lead"?c:SEATC[s.key],2.6,"","seat"),x:X[3]+si*.13,y:ys[gi],z:-.05};const n=add(sn);edges.push({a:n,b:g,...cub(gn,sn)})});
+      });});
+    bg.cols=X;
+  }else{
+    // battle sandbox: four territories around the HQ camp; groups are clusters of seats
+    const camp=add({...mk(cioS,"#e8c26a",8,"总部 · "+(cioS.name||"首席投资官"),"root"),x:0,y:-.22,z:0});
+    rest.forEach((h,i)=>{const a=i/rest.length*TAU;const n=add({...mk(h,"#a46bff",3.6,h.name,"hq"),x:Math.cos(a)*.17,y:-.12,z:Math.sin(a)*.17});edges.push({a:n,b:camp,ctrl:null})});
+    bg.lands=[];
+    o.markets.forEach((m,mi)=>{const c=MKC[m.key]||"#19e3ff", a=-Math.PI*3/4+mi*TAU/4, cx=Math.cos(a)*.86, cz=Math.sin(a)*.86;
+      bg.lands.push({x:cx,z:cz,r:.5,c,name:m.name});
+      const pm=add({...mk(m.pm,c,6,m.name,"pm"),x:cx,y:-.06,z:cz});edges.push({a:pm,b:camp,ctrl:[{x:cx*.45,y:-.42,z:cz*.45}],arrow:true});
+      m.groups.forEach((gp,gi)=>{const b=a+Math.PI+(gi-(m.groups.length-1)/2)*.9,gx=cx+Math.cos(b+Math.PI)*.3,gz=cz+Math.sin(b+Math.PI)*.3;
+        const gs={live:gp.seats.some(s=>s.live),calls:gp.calls,ok:0,hours:[]};
+        const g=add({...mk(gs,c,3.4,gp.name,"group"),x:gx,y:0,z:gz,dim:!gp.trading});edges.push({a:g,b:pm,ctrl:[{x:(gx+cx)/2,y:-.14,z:(gz+cz)/2}],arrow:true});
+        gp.seats.forEach((s,si)=>{const q=si/4*TAU;add({...mk(s,s.key==="lead"?c:SEATC[s.key],2.2,"","unit"),x:gx+Math.cos(q)*.055,y:0,z:gz+Math.sin(q)*.055,parent:g})});
+      });});
+  }
+  edges.forEach(e=>e.live=nodes[e.a].live&&nodes[e.b].live);
+  return {mode:netMode,nodes,edges,bg};
+}
+
+/* ---------- 系统运行全景: every stage of the running system, live ---------- */
+const SYS_ST=[ // key, name, en, what it does
+  ["DATA","数据源","DATA","行情、交易日历、研究资料；同花顺国内数据端待接"],
+  ["INTEL","情报学习","INTEL","把资料整理成带编号的证据包，辩论里提出可检验的想法"],
+  ["GATES","八道关卡","GATES","每个想法过 G1–G8，没过不上线"],
+  ["SIGN","签署 · 影子","SIGN-OFF","正式招式先影子观察 7 天，才进模拟盘"],
+  ["PROP","规则提案","PROPOSAL","招式发出进场信号，写进决策日志"],
+  ["DESK","小组会议","DESK MEETING","多方、反方、盲点员独立发言，互相看不到"],
+  ["LEAD","主理人裁决","VERDICT","放行 / 半仓 / 否决，按席位可信度加权"],
+  ["RISK","硬风控","HARD RISK","单笔 ≤0.4%、熔断、暂停，AI 改不了"],
+  ["EXEC","执行","EXECUTION","开盘窗口限价，超价不追，错过不补"],
+  ["BOOK","论点账本","THESIS","每笔写明什么价格说明判断错了"],
+  ["REVIEW","复盘打分","REVIEW","7 天后给每个席位和研判打分，教训回到情报"]];
+function sysModel(){
+  const a=AI(), w=Object.fromEntries((a.workflows||[]).map(s=>[s.en,s])), mv=(en,k)=>((w[en]||{}).metrics||[]).find(x=>x[0]===k);
+  const v=(en,k)=>{const x=mv(en,k);return x?x[1]:0};
+  const f=a.funnel||{steps:[],blocked:[]}, st=Object.fromEntries(f.steps||[]), bl=Object.fromEntries(f.blocked||[]);
+  const total=st["进入决策日志"]||0, afterAI=st["AI 这关之后"]||0, afterRisk=st["风控这关之后"]||0;
+  const o=ORG(), seatCalls=o.markets.reduce((n,m)=>n+m.groups.reduce((k,g)=>k+g.calls,0),0);
+  const hq=o.hq.filter(h=>h.live).length, pm=o.markets.filter(m=>m.pm.live).length;
+  const M={
+    DATA:[[v("INTEL","24h 资料"),"24h 资料"],[["失败",v("INTEL","失败")],["同花顺","待接"]]],
+    INTEL:[[v("IDEAS","排队"),"想法排队"],[["已检验",v("IDEAS","已检验")],["最新报告",v("INTEL","最新报告")||"—"]]],
+    GATES:[[v("GATES","90 天试验"),"90 天试验"],[["招式",v("GATES","招式")]]],
+    SIGN:[[v("SIGN-OFF","正式"),"正式招式"],[["观察",v("SIGN-OFF","观察")],["影子天数",v("SIGN-OFF","影子天数")]]],
+    PROP:[[total,"24h 提案"],[["7 天提案",v("TEAM","7 天提案")]]],
+    DESK:[[seatCalls,"24h 席位发言"],[["在线席位",o.live+"/"+o.seats]]],
+    LEAD:[[afterAI,"放行"],[["否决",bl["AI 否决"]||0],["AI 复核",f.reviewed||0]]],
+    RISK:[[afterRisk,"通过"],[["拒绝",bl["风控拒绝"]||0],["跳过",bl["跳过"]||0]]],
+    EXEC:[[f.paper_fills||0,"24h 模拟成交"],[["影子",f.shadow_fills||0]]],
+    BOOK:[[v("REVIEW","论点在跑"),"论点在跑"],[["已结束",v("REVIEW","已结束")]]],
+    REVIEW:[[v("REVIEW","研究命中")||"—","研究命中"],[["打分席位",o.markets.reduce((n,m)=>n+m.groups.reduce((k,g)=>k+((g.detail||{}).flow||[]).reduce((q,x)=>x[0]==="复盘"?q+x[1]:q,0),0),0)]]]};
+  const stations=SYS_ST.map(([k,n,en,d])=>{const m=M[k]||[[0,""],[]];return {key:k,name:n,en,desc:d,num:m[0][0],numLabel:m[0][1],more:m[1],
+    count:typeof m[0][0]==="number"?m[0][0]:parseInt(m[0][0])||0}});
+  const drop={LEAD:total?(bl["AI 否决"]||0)/total:0,RISK:afterAI?((bl["风控拒绝"]||0)+(bl["跳过"]||0))/afterAI:0};
+  return {stations,drop,hub:{hq,pm,hqN:o.hq.length,pmN:o.markets.length,hqSeats:o.hq.map(h=>h.live)},activity:total+seatCalls+(f.paper_fills||0)};
+}
+let sysSel="DESK";
+function sysInspector(){
+  const m=sysModel(), s=m.stations.find(x=>x.key===sysSel)||m.stations[0];
+  const ev=(AI().log||[]).filter(e=>SYS_KIND[e.kind]&&SYS_KIND[e.kind].includes(s.key)).slice(0,4);
+  return `<div class="ih"><span class="dim">${esc(s.en)}</span><b>${esc(s.name)}</b></div><div class="in"><b>${esc(s.num)}</b><span>${esc(s.numLabel)}</span></div>
+    <div class="im">${s.more.map(([k,v])=>`<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div>
+    <div class="sub">${esc(s.desc)}</div>
+    ${ev.length?`<div class="iev">${ev.map(e=>`<div><span class="t">${hm(e.ts)}</span> ${esc(e.text)}</div>`).join("")}</div>`:`<div class="sub dim" style="margin-top:6px">这个环节最近没有事件</div>`}`;
+}
+const SYS_KIND={pass:["PROP","DESK","LEAD","RISK","EXEC"],half:["PROP","DESK","LEAD","RISK","EXEC"],fallback:["PROP","LEAD","RISK","EXEC"],rules:["PROP","RISK","EXEC"],
+  signal:["PROP","RISK"],other:["PROP"],veto:["PROP","DESK","LEAD"],risk:["PROP","LEAD","RISK"],skip:["PROP","RISK"],fill:["EXEC","BOOK"],ai:["DESK"],job:["DATA"],warn:["DATA"],ok:["DATA"]};
+function systemLive(){
+  const m=sysModel(), now=AI().heartbeat;
+  return `<section class="p sys hudf" id="sys"><i class="holo"></i><h3>系统运行全景 <em>SYSTEM LIVE · 数据进来 → 学习 → 检验 → 开会 → 裁决 → 风控 → 执行 → 复盘，再回到学习</em>
+      <span class="r"><span class="seg look">${Object.entries(LOOKS).map(([k,v])=>`<button data-look="${k}" class="${k===lookMode?"on":""}">${v}</button>`).join("")}</span></span></h3>
+    <div class="body"><div class="sysw"><div class="sysv"><canvas class="sysc" role="img" aria-label="系统运行全景：${SYS_ST.length} 个环节和总部"></canvas>
+        <i class="br tl"></i><i class="br tr"></i><i class="br bl"></i><i class="br bb"></i><i class="scan"></i>
+        <div class="tele">● LIVE · 心跳 ${esc(now?ago(now):"未上报")} · 24h 提案 ${esc(m.stations[4].num)} · 席位发言 ${esc(m.stations[5].num)}</div>
+        <div class="syscap" id="syscap">等待事件…</div></div>
+      <div class="insp" id="insp">${sysInspector()}</div></div>
+      <div class="sub">点任一环节看它在干什么。光点按过去 24 小时的真实数量和比例生成（否决、风控拒绝的比例也一样），亮色的探测包是系统日志里最近的真实事件，逐条重放。</div></div></section>`;
+}
+const LOOKS={std:"标准",nvg:"夜视",flir:"热成像",crt:"CRT"};
+let lookMode=(()=>{try{return localStorage.getItem("fanren_look")}catch(e){return null}})()||"std";
+if(!LOOKS[lookMode])lookMode="std";
+function setLook(k){lookMode=LOOKS[k]?k:"std";try{localStorage.setItem("fanren_look",lookMode)}catch(e){}
+  ["nvg","flir","crt"].forEach(c=>document.body.classList.toggle("look-"+c,c===lookMode));
+  document.querySelectorAll("[data-look]").forEach(b=>b.classList.toggle("on",b.dataset.look===lookMode))}
+setLook(lookMode);
+
+/* ---------- 小组作战室: meetings, learning, analysis, strategies, application ---------- */
+const SEATZH={bull:"多方",bear:"反方",blind:"盲点员",lead:"主理人"};
+function pbar(p){return p==null?"":`<span class="pw"><i style="width:${Math.round(p*100)}%"></i></span><span class="num">${Math.round(p*100)}%</span>`}
+function meetingCard(mt,c){
+  const seats=["bull","bear","blind","lead"].filter(k=>mt.seats[k]);
+  const res=mt.verdict||"";
+  const tone=/否决|反对|veto/i.test(res)?"bad":/半/.test(res)?"warn":res?"ok":"";
+  return `<div class="mtg"><div class="mh"><b>${esc(mt.symbol)} <span class="${mt.side==1?"up":"down"}">${mt.side==1?"多":"空"}</span></b><span class="dim">${esc(mt.setup)} · ${hm(mt.ts)}</span>
+      <span class="pill">${esc(mt.source)}</span>${res?`<span class="pill ${tone}">结果 ${esc(res)}</span>`:""}</div>
+    <div class="ms">${seats.map(k=>{const s=mt.seats[k];return `<div class="mseat" style="--s:${k==="lead"?c:SEATC[k]}"><h5>${SEATZH[k]}${s.view?` · ${esc(s.view)}`:""}${s.flag?` <span class="pill warn">强制半仓</span>`:""}</h5>
+      <div>${esc(s.say||"（没写）")}</div>${s.extra?`<div class="sub">${k==="bear"?"反证：":k==="blind"?"怎么核对：":"最有力的反方："}${esc(s.extra)}</div>`:""}
+      ${s.p!=null?`<div class="sub">成功概率 ${pbar(s.p)}${s.hit!=null?` · 7 天后 <b class="${s.hit?"up":"down"}">${s.hit?"说对":"说错"}</b>`:""}</div>`:""}</div>`}).join("")}</div></div>`;
+}
+function warRoom(key){
+  const o=ORG();let m,gp;o.markets.forEach(x=>x.groups.forEach(y=>{if(y.key===key){m=x;gp=y}}));
+  if(!gp)return "";
+  const d=gp.detail||{}, c=MKC[m.key]||"#19e3ff", none=t=>`<div class="empty">${t}</div>`;
+  const flow=(d.flow||[]).map(([k,v],i)=>`<div class="fl"><b>${esc(v)}</b><span>${esc(k)}</span></div>${i<(d.flow||[]).length-1?'<i class="ar">→</i>':""}`).join("");
+  const memoName={macro:"宏观策略师",redteam:"红队总监",cio:"首席投资官"};
+  const card=d.scorecard||{};
+  const research=(((AI().research)||{}).markets||[]).filter(v=>(m.key==="futures"?["futures_cn","comex"]:[m.key]).includes(v.market));
+  const sec=(id,t,en,body)=>`<section class="wr" id="wr-${id}"><h4>${t} <em>${en}</em></h4>${body}</section>`;
+  return `<div class="dhd"><span class="dot" style="background:${c}"></span><h2>${esc(gp.name)} · 作战室</h2><span class="dim">${esc(m.name)} · ${esc(m.pm.name)}${m.pm.live?"在线":"无发言"}</span><button class="x" id="dclose">关闭 ✕</button></div>
+    <div class="sub">${gp.trading?`负责：${esc(gp.products.map(p=>p.split(":")[1]).join("、"))}`:"还没有模拟盘交易，只参加研究早会；下面的招式和研究是本市场共用的。"}</div>
+    <div class="wflow">${flow}</div>
+    <div class="dk">${gp.seats.map(s=>{const sc=card[s.key];return `<div style="border-color:${s.live?(s.key==="lead"?c:SEATC[s.key]):"var(--line2)"}"><span>${esc(s.name)} · ${esc(s.view)}</span><b class="${s.live?"up":"dim"}">${s.live?`24h ${s.calls} 次`:"无发言"}</b>
+      <small>${esc(s.power)}</small><small>${sc?`已打分 ${sc.n} 次 · 命中 ${Math.round((sc.hit_rate||0)*100)}% · Brier ${sc.brier??"—"}`:"还没有打分记录"}</small></div>`}).join("")}</div>
+    <nav class="wnav">${[["meet","开会记录"],["learn","怎么学习"],["ana","怎么分析"],["strat","落地策略"],["apply","怎么应用"]].map(([k,t])=>`<a href="#wr-${k}">${t}</a>`).join("")}</nav>
+    ${sec("meet","开会记录","MEETINGS · 每一次提案开一次会，四个席位各说各的",(d.meetings||[]).length?(d.meetings||[]).map(x=>meetingCard(x,c)).join(""):none(gp.trading?"还没有开会记录。V2 编制上线后，每笔提案会在这里留下多方、反方、盲点员和主理人的发言。":"这个组还没有交易品种，不开单品种会议。"))}
+    ${sec("learn","怎么学习","LEARNING · 想法从哪来、席位怎么被打分",`
+      <div class="sub" style="margin-bottom:6px">每个席位写的成功概率 7 天后按行情打分（Brier 分数，越低越准）；主理人按这个可信度给各席位加权，说得准的人话更有分量。</div>
+      <table class="mini"><tr><th>席位</th><th>已打分</th><th>命中</th><th>Brier</th></tr>${["bull","bear","blind","lead"].map(k=>{const s=card[k];return `<tr><td>${SEATZH[k]}</td><td>${s?esc(s.n):"—"}</td><td>${s&&s.hit_rate!=null?Math.round(s.hit_rate*100)+"%":"—"}</td><td>${s?esc(s.brier??"—"):"—"}</td></tr>`}).join("")}</table>
+      <h5>本市场的规则想法（研究辩论里提出，排队等过关卡）</h5>${(d.ideas||[]).length?`<table class="mini">${d.ideas.map(i=>`<tr><td>${esc(i.day.slice(5))}</td><td><b>${esc(i.setup)}@${esc(i.period)}</b></td><td><span class="pill ${i.status==="tested"?"ok":""}">${i.status==="tested"?"已检验":"排队"}</span></td><td class="wrap sub">${esc(i.result||i.why)}</td></tr>`).join("")}</table>`:none("还没有想法")}`)}
+    ${sec("ana","怎么分析","ANALYSIS · 总部早会 → 投资经理 → 本组",`
+      ${(d.flags||[]).length?`<div class="flags">${d.flags.map(f=>`<div class="pill ${f.action==="pause"?"bad":"warn"}">${esc(f.day.slice(5))} ${esc(memoName[f.seat]||f.seat)}：${f.action==="pause"?"暂停新开仓":"半仓"} · ${esc(f.reason)}</div>`).join("")}</div>`:""}
+      ${(d.memos||[]).length?d.memos.map(x=>`<div class="memo"><b>${esc(memoName[x.seat]||m.pm.name)}</b><span class="dim"> ${esc(x.day.slice(5))}</span><div>${esc(x.body)}</div></div>`).join(""):none("还没有总部和投资经理的早会备忘（每天 07:00 开）")}
+      <h5>投研团队对本市场的研判</h5>${research.length?viewRows(research):none("还没有研判")}
+      ${(d.scores||[]).length?`<div class="sub" style="margin-top:4px">最近 ${d.scores.length} 次研判 7 天后：说对 ${d.scores.filter(x=>x.hit).length} 次</div>`:""}`)}
+    ${sec("strat","落地策略","STRATEGIES · 想法 → 八道关卡 → 正式 / 观察",(d.trials||[]).length?`<table class="mini"><tr><th>招式</th><th>市场</th><th>关卡</th><th>级别</th><th></th></tr>${d.trials.map(t=>`<tr><td><b>${esc(t.name)}</b></td><td class="dim">${esc(MZ[t.market]||t.market)}</td><td>${esc(t.passed)}/8</td><td><span class="pill ${esc(t.tier)}">${esc(TIER[t.tier]||t.tier)}</span></td><td>${t.used?`<span class="pill ok">本组在用</span>`:""}</td></tr>`).join("")}</table>
+      <div class="sub" style="margin-top:4px">招式按市场检验，组里只用过关的；「本组在用」= 7 天内本组的提案用过它。</div>`:none("这个市场还没有检验过的招式"))}
+    ${sec("apply","怎么应用","APPLICATION · 提案 → 裁决 → 成交 → 论点账本",`
+      ${(d.decisions||[]).length?`<div class="trace">${d.decisions.map(r=>{const v=VERD[r.verdict]||VERD.other;return `<div class="sub"><span class="t">${hm(r.ts)}</span> <b>${esc(r.symbol)}</b> <span class="${r.side==1?"up":"down"}">${r.side==1?"多":"空"}</span> ${esc(r.setup)} → <b>${esc(r.action)}</b> <span class="dim">${esc(MODE[r.mode]||r.mode)}</span>${r.reason?` · ${esc(r.reason.split("｜")[0])}`:""}</div>`}).join("")}</div>`:none("7 天内没有提案")}
+      <h5>论点账本</h5>${(d.theses||[]).length?d.theses.map(t=>`<div class="memo"><b>${esc(t.symbol)} ${t.side==1?"多":"空"}</b> <span class="pill ${t.status==="open"?"ok":""}">${t.status==="open"?"在跑":"已结束"}</span> <span class="dim">${hm(t.opened)}</span>
+        <div>论点：${esc(t.claim)}</div><div class="sub">反方：${esc(t.bear||"—")} · 什么价格说明错了：${esc(t.invalid||"—")}${t.invalid_price?`（${esc(t.invalid_price)}）`:""}${t.outcome?` · 结果：${esc(t.outcome)}`:""}</div></div>`).join(""):none("没有论点记录")}
+      <h5>成交</h5>${(d.fills||[]).length?`<table class="mini">${d.fills.map(f=>`<tr><td>${hm(f.ts)}</td><td>${esc(f.symbol)}</td><td>${esc(SIDE[f.side]||f.side)} ${esc(f.qty)}</td><td>@ ${esc(f.price)}</td><td class="dim">${esc(MODE[f.mode]||f.mode)} · ${esc(f.tag)}</td></tr>`).join("")}</table>`:none("7 天内没有成交")}`)}`;
+}
+function openDrawer(key){const d=$("#drawer");if(!d)return;$("#dpanel").innerHTML=warRoom(key);d.classList.add("on");$("#dpanel").scrollTop=0;
+  const x=$("#dclose");if(x)x.onclick=()=>d.classList.remove("on");
+  $("#dpanel").querySelectorAll(".wnav a").forEach(a=>a.onclick=e=>{e.preventDefault();const t=$(a.getAttribute("href"));if(t)t.scrollIntoView({behavior:"smooth",block:"start"})})}
+function wireLive(){
+  document.querySelectorAll("[data-nm]").forEach(b=>b.onclick=()=>setNetMode(b.dataset.nm));
+  document.querySelectorAll("[data-rp]").forEach(b=>b.onclick=()=>setReplay(!replayOn));
+  document.querySelectorAll("[data-look]").forEach(b=>b.onclick=()=>setLook(b.dataset.look));
+}
 const ASSETS=[["ContractFutures","期货"],["Stock","股票"],["Etf","ETF"],["StockOption","股票期权"],["FuturesOption","期货期权"],["FxSpot","外汇"],["CfdOnStock","股票差价合约"],["Bond","债券"]];
 const REL={trusted:"可信",conditional:"有条件",impaired:"受损"};
 const assetName=a=>{const hit=ASSETS.find(([v])=>v===a);return hit?hit[1]:(a||"")};
@@ -1007,78 +1191,104 @@ const FX=(()=>{
     }
     warp*=Math.pow(0.9985,dt);
   }
-  /* ---------- 3D AI team network: three tiers as clean geometry ---------- */
+  /* ---------- AI team network: mind map / logic tree / battle sandbox, with a 24h replay ---------- */
   const packets=new Map(); // edge index -> [{t,spd}]
+  let rpOn=false, rpH=23, rpAcc=0;
+  const VIEW={map:{rx:-.95,ry:0,spin:true,S:.42,d:3.6},tree:{rx:-.12,ry:-.28,spin:false,S:.36,d:4.2},sand:{rx:-1.02,ry:.35,spin:true,S:.44,d:3.4}};
   function proj(p,w,h){
     const [x0,y0,z0]=p, cy=Math.cos(rotY), sy=Math.sin(rotY), cx=Math.cos(rotX), sx=Math.sin(rotX);
     const x1=x0*cy-z0*sy, z1=x0*sy+z0*cy, y1=y0*cx-z1*sx, z2=y0*sx+z1*cx;
-    const S=Math.min(w*.4,h*.46), d=3.6, k=d/(d+z2);
+    const v=VIEW[(model&&model.mode)||"map"], S=Math.min(w*v.S,h*.5), d=v.d, k=d/(d+z2);
     return {x:w/2+x1*S*k, y:h*.5+y1*S*k, k, z:z2};
   }
-  function ring(g,w,h,y,r,col,alpha,dash,t){
-    g.strokeStyle=col;g.globalAlpha=alpha;g.lineWidth=1;if(dash)g.setLineDash(dash);
-    if(dash)g.lineDashOffset=-t*.01;
-    g.beginPath();for(let i=0;i<=72;i++){const a=i/72*Math.PI*2;const q=proj([Math.cos(a)*r,y,Math.sin(a)*r],w,h);i?g.lineTo(q.x,q.y):g.moveTo(q.x,q.y)}
+  const P3=(n,w,h)=>proj([n.x,n.y,n.z],w,h);
+  function ring(g,w,h,y,r,col,alpha,dash,t,cx=0,cz=0){
+    g.strokeStyle=col;g.globalAlpha=alpha;g.lineWidth=1;if(dash){g.setLineDash(dash);g.lineDashOffset=-t*.01}
+    g.beginPath();for(let i=0;i<=72;i++){const a=i/72*Math.PI*2;const q=proj([cx+Math.cos(a)*r,y,cz+Math.sin(a)*r],w,h);i?g.lineTo(q.x,q.y):g.moveTo(q.x,q.y)}
     g.stroke();g.setLineDash([]);g.globalAlpha=1;
   }
+  function curvePt(A,C,B,t){ // A,B projected ends; C = projected control points (0, 1 or 2)
+    if(!C||!C.length)return [A.x+(B.x-A.x)*t,A.y+(B.y-A.y)*t];
+    if(C.length===1){const u=1-t;return [u*u*A.x+2*u*t*C[0].x+t*t*B.x,u*u*A.y+2*u*t*C[0].y+t*t*B.y]}
+    const u=1-t;return [u*u*u*A.x+3*u*u*t*C[0].x+3*u*t*t*C[1].x+t*t*t*B.x,u*u*u*A.y+3*u*u*t*C[0].y+3*u*t*t*C[1].y+t*t*t*B.y];
+  }
+  function pathE(g,A,C,B){g.beginPath();g.moveTo(A.x,A.y);if(!C||!C.length)g.lineTo(B.x,B.y);else if(C.length===1)g.quadraticCurveTo(C[0].x,C[0].y,B.x,B.y);else g.bezierCurveTo(C[0].x,C[0].y,C[1].x,C[1].y,B.x,B.y)}
+  const on=n=>rpOn?((n.hours||[])[rpH]||0)>0:n.live;
   function drawNet(cv,t,dt){
-    const f=fit(cv);if(!f||!model)return;const [g,w,h]=f, biz=PH(), glow=!biz&&level!=="off";
+    const f=fit(cv);if(!f||!model)return;const [g,w,h]=f, biz=PH(), glow=!biz&&level!=="off", M=model.mode;
     g.clearRect(0,0,w,h);
-    const dim=biz?"#3a3a3a":"#1b2b44";
-    // guide geometry: one ring per tier and the central axis
-    for(const r of model.rings)ring(g,w,h,r.y,r.r,biz?"#666":r.c,biz?.35:.45,r.dash,t);
-    const top=proj([0,model.rings[0].y-.28,0],w,h), bot=proj([0,model.rings[model.rings.length-1].y+.12,0],w,h);
-    g.strokeStyle=biz?"#555":"#19e3ff";g.globalAlpha=.25;g.setLineDash([2,6]);g.beginPath();g.moveTo(top.x,top.y);g.lineTo(bot.x,bot.y);g.stroke();g.setLineDash([]);g.globalAlpha=1;
-    const P=model.nodes.map(n=>proj([n.x,n.y,n.z],w,h));
-    // edges, far first so near lines sit on top
+    if(rpOn&&level!=="off"){rpAcc+=dt;if(rpAcc>1400){rpAcc=0;rpH=(rpH+1)%24;if(window.onReplayHour)window.onReplayHour(rpH)}}
+    const dim=biz?"#3a3a3a":"#1b2b44", bg=model.bg||{};
+    // guide geometry per layout
+    if(M==="map"){(bg.rings||[]).forEach((r,i)=>ring(g,w,h,0,r,biz?"#666":["#e8c26a","#19e3ff","#a46bff"][i%3],biz?.3:.3,[2,6],t))}
+    else if(M==="tree"){(bg.cols||[]).forEach((x,i)=>{const a=proj([x,-1.05,0],w,h),b=proj([x,1.05,0],w,h);g.strokeStyle=biz?"#555":"#19e3ff";g.globalAlpha=.12;g.setLineDash([2,6]);g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.stroke();g.setLineDash([]);g.globalAlpha=1;
+        g.fillStyle=biz?"#888":"#4d6a8c";g.font="9px ui-monospace,monospace";g.textAlign="center";g.fillText(["首席","总部 · 投资经理","品种小组","四个席位"][i],a.x,a.y-4);g.textAlign="start"})}
+    else{ // sandbox: a terrain grid and four territories with contour lines
+      g.strokeStyle=biz?"#444":"#19e3ff";g.globalAlpha=.07;g.lineWidth=1;
+      for(let i=-6;i<=6;i++){let a=proj([i*.25,.02,-1.5],w,h),b=proj([i*.25,.02,1.5],w,h);g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.stroke();
+        a=proj([-1.5,.02,i*.25],w,h);b=proj([1.5,.02,i*.25],w,h);g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.stroke()}
+      g.globalAlpha=1;
+      (bg.lands||[]).forEach(L=>{
+        g.beginPath();for(let i=0;i<=48;i++){const a=i/48*Math.PI*2,wob=1+.08*Math.sin(a*3+L.x*5);const q=proj([L.x+Math.cos(a)*L.r*wob,.02,L.z+Math.sin(a)*L.r*wob],w,h);i?g.lineTo(q.x,q.y):g.moveTo(q.x,q.y)}
+        g.fillStyle=biz?"#222":L.c;g.globalAlpha=biz?.4:.06;g.fill();g.globalAlpha=1;
+        for(let k=1;k<=3;k++)ring(g,w,h,.02,L.r*k/3.2,biz?"#555":L.c,.18,[3,5],t*(k%2?1:-1),L.x,L.z);
+        const q=proj([L.x,.02,L.z+L.r*.95],w,h);g.font="700 11px system-ui,sans-serif";g.textAlign="center";g.fillStyle=biz?"#aaa":L.c;g.globalAlpha=.55;g.fillText(L.name+" 战区",q.x,q.y+14);g.globalAlpha=1;g.textAlign="start"});
+    }
+    const P=model.nodes.map(n=>P3(n,w,h));
+    const PC=model.edges.map(e=>(e.ctrl||[]).map(c=>proj([c.x,c.y,c.z],w,h)));
     const eo=model.edges.map((e,i)=>i).sort((i,j)=>(P[model.edges[j].a].z+P[model.edges[j].b].z)-(P[model.edges[i].a].z+P[model.edges[i].b].z));
     for(const i of eo){
-      const e=model.edges[i],A=P[e.a],B=P[e.b],ca=model.nodes[e.a].c, depth=Math.max(.25,Math.min(1,(1.9-(A.z+B.z)/2)/2.4));
-      g.strokeStyle=e.live?ca:dim;g.globalAlpha=(e.live?.7:.55)*depth;g.lineWidth=(e.live?1.3:.8)*(A.k+B.k)/2;
-      if(glow&&e.live&&level==="hi"){g.shadowColor=ca;g.shadowBlur=6}
-      g.beginPath();g.moveTo(A.x,A.y);g.lineTo(B.x,B.y);g.stroke();g.shadowBlur=0;g.globalAlpha=1;
-      if(!e.live||level==="off")continue;
+      const e=model.edges[i],A=P[e.a],B=P[e.b],na=model.nodes[e.a],nb=model.nodes[e.b],ca=na.kind==="seat"?nb.c:na.c,live=on(na)&&on(nb)||(e.arrow&&on(na));
+      const depth=Math.max(.3,Math.min(1,(1.9-(A.z+B.z)/2)/2.4));
+      g.strokeStyle=live?ca:dim;g.globalAlpha=(live?.75:.5)*depth*(na.dim?.6:1);g.lineWidth=(live?1.4:.8)*(A.k+B.k)/2*(na.kind==="pm"||nb.kind==="root"?1.5:1);
+      if(e.arrow){g.setLineDash([6,5]);g.lineDashOffset=-t*.03}
+      if(glow&&live&&level==="hi"){g.shadowColor=ca;g.shadowBlur=6}
+      pathE(g,A,PC[i],B);g.stroke();g.shadowBlur=0;g.setLineDash([]);g.globalAlpha=1;
+      if(e.arrow&&live){const [x1,y1]=curvePt(A,PC[i],B,.92),[x2,y2]=curvePt(A,PC[i],B,1);const an=Math.atan2(y2-y1,x2-x1);g.fillStyle=ca;g.beginPath();g.moveTo(x2,y2);g.lineTo(x2-8*Math.cos(an-.45),y2-8*Math.sin(an-.45));g.lineTo(x2-8*Math.cos(an+.45),y2-8*Math.sin(an+.45));g.fill()}
+      if(!live||level==="off")continue;
       let L=packets.get(i);if(!L){L=[];packets.set(i,L)}
-      const busy=model.nodes[e.a].calls+model.nodes[e.b].calls;
-      const rate=(0.0004+Math.log1p(busy)*0.00035)*(1+warp*4)*(level==="lo"?.5:1);
-      if(Math.random()<rate*dt&&L.length<4)L.push({t:0,spd:0.0004+Math.random()*0.0003});
-      for(const p of L){p.t+=p.spd*dt*(1+warp*3)}
+      const busy=(na.calls||0)+(nb.calls||0);
+      const rate=(0.00035+Math.log1p(busy)*0.0003)*(1+warp*4)*(level==="lo"?.5:1)*(rpOn?2:1);
+      if(Math.random()<rate*dt&&L.length<4)L.push({t:0,spd:0.00045+Math.random()*0.0003});
+      for(const p of L)p.t+=p.spd*dt*(1+warp*3);
       while(L.length&&L[0].t>=1)L.shift();
       const tail=level==="hi"?6:3;
-      for(const p of L){
-        for(let k=0;k<tail;k++){const tt=p.t-k*0.025;if(tt<0)break;
-          const x=A.x+(B.x-A.x)*tt,y=A.y+(B.y-A.y)*tt;
-          g.globalAlpha=(1-k/tail)*.95*depth;g.fillStyle=k?ca:"#fff";const r=(k?1.8:2.4)*(A.k+B.k)/2*(1-k/(tail+2));
-          g.beginPath();g.arc(x,y,r,0,7);g.fill()}
-        g.globalAlpha=1;
-      }
+      for(const p of L){for(let k=0;k<tail;k++){const tt=p.t-k*0.025;if(tt<0)break;const [x,y]=curvePt(A,PC[i],B,tt);
+          g.globalAlpha=(1-k/tail)*.95*depth;g.fillStyle=k?ca:"#fff";const r=(k?1.7:2.3)*(A.k+B.k)/2*(1-k/(tail+2));g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+        g.globalAlpha=1}
     }
-    // nodes, far first
     const order=model.nodes.map((n,i)=>i).sort((a,b)=>P[b].z-P[a].z);
     for(const i of order){
-      const n=model.nodes[i],q=P[i],r=n.size*q.k, col=n.live?n.c:(biz?"#4a4a4a":"#24344d"), depth=Math.max(.35,Math.min(1,(1.9-q.z)/2.4));
-      if(n.live&&level!=="off"&&n.size>=5){const ph=(t*.001+i*.37)%1;g.strokeStyle=n.c;g.globalAlpha=(1-ph)*.6*depth;g.lineWidth=1;g.beginPath();g.arc(q.x,q.y,r+ph*14*q.k,0,7);g.stroke();g.globalAlpha=1}
-      g.globalAlpha=depth;
-      if(n.live){
-        const gr=g.createRadialGradient(q.x-r*.35,q.y-r*.35,r*.1,q.x,q.y,r);
-        gr.addColorStop(0,"#fff");gr.addColorStop(.4,col);gr.addColorStop(1,biz?"#111":"#04060c");
-        if(glow&&level==="hi"){g.shadowColor=n.c;g.shadowBlur=14}
-        g.fillStyle=gr;g.beginPath();g.arc(q.x,q.y,r,0,7);g.fill();g.shadowBlur=0;
-      }else{ // dark seat: a hollow outline, so nobody reads it as working
-        g.fillStyle=biz?"#1a1a1a":"#070b14";g.strokeStyle=col;g.lineWidth=1;g.beginPath();g.arc(q.x,q.y,Math.max(1.6,r*.8),0,7);g.fill();g.stroke();
+      const n=model.nodes[i],q=P[i],act=on(n),r=n.size*q.k, col=act?n.c:(biz?"#4a4a4a":"#24344d"), depth=Math.max(.35,Math.min(1,(1.9-q.z)/2.4))*(n.dim?.65:1);
+      if(n.kind==="unit"){ // sandbox seat: a small cluster of particles when it spoke, a faint ring when not
+        g.globalAlpha=depth;
+        if(act){const k=Math.min(7,2+Math.round(Math.log1p((rpOn?n.hours[rpH]:n.calls)||1)*2));for(let j=0;j<k;j++){const a=t*.0015*(j%2?1:-1)+j*2.4+i,rr=(2+j%3*1.6)*q.k;
+            g.fillStyle=j?n.c:"#fff";g.beginPath();g.arc(q.x+Math.cos(a)*rr,q.y+Math.sin(a)*rr*.6,1.3*q.k,0,7);g.fill()}
+          if(glow&&level==="hi"){g.fillStyle=n.c;g.globalAlpha=.12*depth;g.beginPath();g.arc(q.x,q.y,7*q.k,0,7);g.fill()}}
+        else{g.strokeStyle=col;g.lineWidth=.8;g.beginPath();g.arc(q.x,q.y,2*q.k,0,7);g.stroke()}
+        g.globalAlpha=1;continue;
       }
+      if(act&&level!=="off"&&n.size>=4){const ph=(t*.001+i*.37)%1;g.strokeStyle=n.c;g.globalAlpha=(1-ph)*.6*depth;g.lineWidth=1;g.beginPath();g.arc(q.x,q.y,r+ph*14*q.k,0,7);g.stroke();g.globalAlpha=1}
+      g.globalAlpha=depth;
+      if(act){const gr=g.createRadialGradient(q.x-r*.35,q.y-r*.35,r*.1,q.x,q.y,r);gr.addColorStop(0,"#fff");gr.addColorStop(.4,col);gr.addColorStop(1,biz?"#111":"#04060c");
+        if(glow&&level==="hi"){g.shadowColor=n.c;g.shadowBlur=14}g.fillStyle=gr;g.beginPath();g.arc(q.x,q.y,r,0,7);g.fill();g.shadowBlur=0}
+      else{g.fillStyle=biz?"#1a1a1a":"#070b14";g.strokeStyle=col;g.lineWidth=1;g.beginPath();g.arc(q.x,q.y,Math.max(1.6,r*.8),0,7);g.fill();g.stroke()}
       g.globalAlpha=1;
-      if(n.label&&(n.size>=5||(level==="hi"&&q.z<.2))){
-        g.textAlign="center";g.font=`${n.size>=5?700:500} ${Math.round((n.size>=5?11:9.5)*Math.min(1.15,q.k))}px system-ui,sans-serif`;
-        g.globalAlpha=n.size>=5?1:Math.max(.3,depth*.9);
-        g.fillStyle=n.live?(biz?"#fff":n.c):(biz?"#888":"#6a7d98");g.fillText(n.label,q.x,q.y-r-5);
-        if(n.sub&&n.size>=5){g.font=`${Math.round(9*Math.min(1.1,q.k))}px ui-monospace,monospace`;g.fillStyle=biz?"#999":"#7d8ea8";g.fillText(n.sub,q.x,q.y+r+11)}
-        g.globalAlpha=1;
+      if(n.label){
+        const big=n.kind==="root"||n.kind==="pm", fs=big?11.5:n.kind==="hq"?10:9.5;
+        g.font=`${big?700:500} ${Math.round(fs*Math.min(1.15,Math.max(.85,q.k)))}px system-ui,sans-serif`;
+        g.globalAlpha=Math.max(.45,depth);g.fillStyle=act?(biz?"#fff":n.c):(biz?"#888":"#6a7d98");
+        if(M==="tree"){g.textAlign=n.kind==="group"?"left":"right";g.fillText(n.label,q.x+(n.kind==="group"?r+5:-r-5),q.y+3.5)}
+        else if(M==="map"&&n.kind==="group"){const ang=Math.atan2(q.y-h*.5,q.x-w/2);g.textAlign=Math.cos(ang)>=0?"left":"right";g.fillText(n.label,q.x+Math.cos(ang)*(r+6),q.y+Math.sin(ang)*(r+6)+3)}
+        else{g.textAlign="center";g.fillText(n.label,q.x,q.y-r-6);
+          if(big&&n.sub){g.font=`${Math.round(9*Math.min(1.1,q.k))}px ui-monospace,monospace`;g.fillStyle=biz?"#999":"#7d8ea8";g.fillText(n.sub,q.x,q.y+r+12)}}
+        g.globalAlpha=1;g.textAlign="start";
       }
     }
-    g.textAlign="start";
-    if(autoSpin&&!drag&&level!=="off")rotY+=0.00009*dt;
+    const v=VIEW[M]||VIEW.map;
+    if(!drag){if(v.spin&&autoSpin&&level!=="off")rotY+=0.00007*dt;else if(!v.spin){rotY+=(v.ry+Math.sin(t*.00025)*.22-rotY)*.02;rotX+=(v.rx-rotX)*.03}}
   }
+  function setView(){const v=VIEW[(model&&model.mode)||"map"];rotX=v.rx;rotY=v.ry;packets.clear()}
   /* ---------- workflow conveyor: packets run through the 8 stages ---------- */
   const conv=[];
   function drawConv(cv,t,dt){
@@ -1107,6 +1317,92 @@ const FX=(()=>{
     });
     g.textAlign="start";
   }
+  /* ---------- 系统运行全景: stations on a tilted ring, packets hop stage to stage ---------- */
+  let sysM=null, sysAcc=0, probeAcc=4000, probeI=0, lastCap="";
+  const sysPk=[], probes=[], falls=[];
+  const SCOL={DATA:"#36dcff",INTEL:"#36dcff",GATES:"#a46bff",SIGN:"#a46bff",PROP:"#ffb547",DESK:"#ffb547",LEAD:"#ffb547",RISK:"#ff7272",EXEC:"#4be3a0",BOOK:"#4be3a0",REVIEW:"#36dcff"};
+  function sysPos(w,h,n){
+    const cx=w/2, cy=h*.5, rx=Math.min(w*.42,520), ry=Math.min(h*.36,rx*.42+40);
+    return [...Array(n)].map((_,i)=>{const a=Math.PI+i/n*Math.PI*2, s=Math.sin(a);
+      return {x:cx+Math.cos(a)*rx, y:cy-s*ry, k:.82+.3*(1-(s+1)/2), a}});
+  }
+  function ellPt(w,h,n,u){ // u in [0,n): position along the ring between stations
+    const cx=w/2, cy=h*.5, rx=Math.min(w*.42,520), ry=Math.min(h*.36,rx*.42+40), a=Math.PI+u/n*Math.PI*2;
+    return [cx+Math.cos(a)*rx, cy-Math.sin(a)*ry];
+  }
+  function setCap(txt){if(txt===lastCap)return;lastCap=txt;const el=document.getElementById("syscap");if(el)el.textContent=txt}
+  function drawSys(cv,t,dt){
+    const f=fit(cv);if(!f||!sysM)return;const [g,w,h]=f, biz=PH(), glow=!biz&&level==="hi", S=sysM.stations, n=S.length, pos=sysPos(w,h,n);
+    cv._pos=pos;g.clearRect(0,0,w,h);
+    const cx=w/2, cy=h*.5, col=k=>biz?"#cfcfcf":SCOL[k]||"#36dcff";
+    // the ring track, dashes running in the direction of the work
+    g.strokeStyle=biz?"#555":"#36dcff";g.globalAlpha=.28;g.lineWidth=2;g.setLineDash([4,7]);g.lineDashOffset=-t*.02;
+    g.beginPath();for(let i=0;i<=120;i++){const [x,y]=ellPt(w,h,n,i/120*n);i?g.lineTo(x,y):g.moveTo(x,y)}g.stroke();g.setLineDash([]);g.globalAlpha=1;
+    // the hub: HQ in the middle, five orbiting seats, spokes to the meeting, the verdict and hard risk
+    const hubR=Math.min(46,h*.1);
+    ["DESK","LEAD","RISK"].forEach(k=>{const i=S.findIndex(s=>s.key===k),p=pos[i];g.strokeStyle=biz?"#666":"#ffb547";g.globalAlpha=.3;g.setLineDash([2,5]);g.lineDashOffset=t*.015;
+      g.beginPath();g.moveTo(cx,cy);g.lineTo(p.x,p.y);g.stroke();g.setLineDash([]);g.globalAlpha=1});
+    const hg=g.createRadialGradient(cx,cy,2,cx,cy,hubR);hg.addColorStop(0,biz?"#444":"#ffb54766");hg.addColorStop(1,"rgba(0,0,0,0)");g.fillStyle=hg;g.beginPath();g.arc(cx,cy,hubR,0,7);g.fill();
+    g.strokeStyle=biz?"#888":"#ffb547";g.lineWidth=1.2;g.beginPath();g.arc(cx,cy,hubR*.55,0,7);g.stroke();
+    (sysM.hub.hqSeats||[]).forEach((lv,i,arr)=>{const a=t*.0004+i/arr.length*Math.PI*2, x=cx+Math.cos(a)*hubR*.85, y=cy+Math.sin(a)*hubR*.5;
+      g.fillStyle=lv?(biz?"#fff":"#ffb547"):(biz?"#555":"#2a3a52");g.beginPath();g.arc(x,y,lv?3.2:2.4,0,7);g.fill()});
+    g.font="700 12px system-ui,sans-serif";g.textAlign="center";g.fillStyle=biz?"#fff":"#ffd99a";g.fillText("总部",cx,cy+1);
+    g.font="9.5px ui-monospace,monospace";g.fillStyle=biz?"#aaa":"#8aa0bd";g.fillText(`在线 ${sysM.hub.hq}/${sysM.hub.hqN} · 经理 ${sysM.hub.pm}/${sysM.hub.pmN}`,cx,cy+14);
+    // packets: generated from real 24h volume; drops at the verdict and at hard risk use the real ratios
+    if(level!=="off"&&sysM.activity>0){
+      sysAcc+=dt*(0.00035+Math.log1p(sysM.activity)*0.00022)*(level==="lo"?.5:1)*(1+warp*3);
+      while(sysAcc>=1&&sysPk.length<(level==="hi"?60:28)){sysAcc-=1;sysPk.push({u:0,v:0.00045+Math.random()*0.0002})}
+      if(sysAcc>=1)sysAcc=0;
+    }
+    const iL=S.findIndex(s=>s.key==="LEAD"), iR=S.findIndex(s=>s.key==="RISK");
+    for(const p of sysPk){const before=Math.floor(p.u);p.u+=p.v*dt*(1+warp*2);const after=Math.floor(p.u);
+      if(after!==before){const dk=after===iL?sysM.drop.LEAD:after===iR?sysM.drop.RISK:0;if(dk&&Math.random()<dk){p.dead=1;const [x,y]=ellPt(w,h,n,p.u);falls.push({x,y,vy:0,life:1,at:S[after].key})}}}
+    for(let i=sysPk.length-1;i>=0;i--)if(sysPk[i].dead||sysPk[i].u>=n-.02)sysPk.splice(i,1);
+    for(const p of sysPk){const si=Math.min(n-1,Math.floor(p.u)), c=col(S[si].key);
+      for(let k=0;k<(level==="hi"?5:2);k++){const [x,y]=ellPt(w,h,n,Math.max(0,p.u-k*.035));g.globalAlpha=(1-k/5)*.9;g.fillStyle=k?c:"#fff";g.beginPath();g.arc(x,y,k?1.8:2.4,0,7);g.fill()}}
+    g.globalAlpha=1;
+    for(let i=falls.length-1;i>=0;i--){const q=falls[i];q.vy+=.0009*dt;q.y+=q.vy*dt*.6;q.life-=dt*.0009;
+      if(q.life<=0){falls.splice(i,1);continue}
+      g.globalAlpha=q.life;g.fillStyle=biz?"#999":"#ff4d6d";g.beginPath();g.arc(q.x,q.y,2.6,0,7);g.fill();
+      g.font="9px system-ui,sans-serif";g.textAlign="center";g.fillText(q.at==="LEAD"?"否决":"拒绝",q.x,q.y+12);g.globalAlpha=1}
+    // probes: the latest real log events, replayed one by one along their path
+    if(level!=="off"){probeAcc+=dt;if(probeAcc>4800){probeAcc=0;
+        const evs=(AI().log||[]).filter(e=>SYS_KIND[e.kind]).slice(0,12);
+        if(evs.length){const e=evs[probeI++%evs.length], path=SYS_KIND[e.kind].map(k=>S.findIndex(s=>s.key===k)).filter(i=>i>=0);
+          if(path.length){probes.push({path,j:0,u:0,e});setCap(`${hm(e.ts)} · ${e.text}`)}}}}
+    else{const e=(AI().log||[]).find(x=>SYS_KIND[x.kind]);setCap(e?`${hm(e.ts)} · ${e.text}`:"没有系统事件")}
+    if(!(AI().log||[]).some(e=>SYS_KIND[e.kind]))setCap("最近没有系统事件");
+    for(let i=probes.length-1;i>=0;i--){const p=probes[i];p.u+=dt*.0012;
+      if(p.u>=1){p.u=0;p.j++;if(p.j>=p.path.length-1){probes.splice(i,1);continue}}
+      const A=pos[p.path[p.j]], B=pos[p.path[Math.min(p.j+1,p.path.length-1)]], e=1-Math.pow(1-p.u,2), x=A.x+(B.x-A.x)*e, y=A.y+(B.y-A.y)*e-Math.sin(e*Math.PI)*18;
+      const c=p.e.kind==="veto"||p.e.kind==="risk"?"#ff7272":p.e.kind==="fill"?"#4be3a0":"#ffffff";
+      if(glow){g.shadowColor=c;g.shadowBlur=14}g.fillStyle=biz?"#fff":c;g.beginPath();g.arc(x,y,4,0,7);g.fill();g.shadowBlur=0;
+      g.strokeStyle=c;g.globalAlpha=.5;g.beginPath();g.arc(x,y,8+Math.sin(t*.01)*2,0,7);g.stroke();g.globalAlpha=1}
+    if(probes.length===1&&probes[0].path.length===1)probes.length=0;
+    // stations, with a queue stack sized by the real count
+    S.forEach((s,i)=>{const p=pos[i], c=col(s.key), r=13*p.k, sel=s.key===sysSel, act=s.count>0;
+      const qs=Math.min(6,Math.ceil(Math.log1p(s.count)*1.6));
+      for(let q=0;q<qs;q++){g.fillStyle=c;g.globalAlpha=.25+.1*(q%2);g.fillRect(p.x+r+4,p.y+r-4-q*4,10*p.k,2.4)}g.globalAlpha=1;
+      if(act&&level!=="off"){const ph=(t*.0008+i*.21)%1;g.strokeStyle=c;g.globalAlpha=(1-ph)*.5;g.beginPath();g.arc(p.x,p.y,r+ph*16,0,7);g.stroke();g.globalAlpha=1}
+      if(glow&&act){g.shadowColor=c;g.shadowBlur=16}
+      g.fillStyle=biz?"#151515":"#05080b";g.strokeStyle=act?c:(biz?"#555":"#2a3a52");g.lineWidth=sel?2.6:1.6;
+      g.beginPath();for(let k=0;k<6;k++){const a=k/6*Math.PI*2+Math.PI/6;g.lineTo(p.x+Math.cos(a)*r,p.y+Math.sin(a)*r)}g.closePath();g.fill();g.stroke();g.shadowBlur=0;
+      if(sel){g.strokeStyle=c;g.lineWidth=1;const b=r+7,L=6;[[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([sx,sy])=>{g.beginPath();g.moveTo(p.x+sx*b,p.y+sy*(b-L));g.lineTo(p.x+sx*b,p.y+sy*b);g.lineTo(p.x+sx*(b-L),p.y+sy*b);g.stroke()})}
+      g.textAlign="center";g.fillStyle=act?c:(biz?"#777":"#4d6a8c");g.font=`700 ${Math.round(9*p.k)}px ui-monospace,monospace`;g.fillText(String(i+1).padStart(2,"0"),p.x,p.y+3.2*p.k);
+      g.font=`700 ${Math.round(11.5*p.k)}px system-ui,sans-serif`;g.fillStyle=biz?"#eee":(act?"#e8f4ff":"#7d8ea8");g.fillText(s.name,p.x,p.y+r+15);
+      g.font=`${Math.round(10*p.k)}px ui-monospace,monospace`;g.fillStyle=act?c:(biz?"#777":"#4d6a8c");g.fillText(`${s.num} ${s.numLabel}`,p.x,p.y-r-7);
+    });
+    g.textAlign="start";
+    // the loop back: lessons return to learning
+    const A=pos[n-1],B=pos[1];g.strokeStyle=biz?"#666":"#ffb547";g.globalAlpha=.45;g.setLineDash([3,4]);g.lineDashOffset=-t*.02;
+    g.beginPath();g.moveTo(A.x,A.y+18);g.quadraticCurveTo((A.x+B.x)/2,Math.min(h-8,Math.max(A.y,B.y)+46),B.x,B.y+18);g.stroke();g.setLineDash([]);
+    g.font="10px system-ui,sans-serif";g.textAlign="center";g.fillStyle=biz?"#999":"#ffb547";g.fillText("复盘的教训回到情报学习",(A.x+B.x)/2,Math.min(h-6,Math.max(A.y,B.y)+40));g.globalAlpha=1;g.textAlign="start";
+  }
+  document.addEventListener("click",e=>{const cv=e.target;if(!cv.classList||!cv.classList.contains("sysc")||!cv._pos||!sysM)return;
+    const r=cv.getBoundingClientRect(), x=e.clientX-r.left, y=e.clientY-r.top;let best=-1,bd=30*30;
+    cv._pos.forEach((p,i)=>{const d=(p.x-x)**2+(p.y-y)**2;if(d<bd){bd=d;best=i}});
+    if(best>=0){sysSel=sysM.stations[best].key;const el=document.getElementById("insp");if(el)el.innerHTML=sysInspector();if(level==="off")paintAll(performance.now())}});
+  function paintAll(t){document.querySelectorAll("canvas.net3dc").forEach(cv=>drawNet(cv,t,16));document.querySelectorAll("canvas.wfline").forEach(cv=>drawConv(cv,t,16));document.querySelectorAll("canvas.sysc").forEach(cv=>drawSys(cv,t,16))}
   /* ---------- loop ---------- */
   function frame(t){
     raf=0;
@@ -1117,6 +1413,7 @@ const FX=(()=>{
     drawSpace(t,dt);
     document.querySelectorAll("canvas.net3dc").forEach(cv=>drawNet(cv,t,dt));
     document.querySelectorAll("canvas.wfline").forEach(cv=>drawConv(cv,t,dt));
+    document.querySelectorAll("canvas.sysc").forEach(cv=>drawSys(cv,t,dt));
     if(level!=="off")raf=requestAnimationFrame(frame);
   }
   function kick(){if(!raf){last=0;raf=requestAnimationFrame(frame)}}
@@ -1158,9 +1455,11 @@ const FX=(()=>{
   return {
     level(lv){level=lv;seed();if(lv==="off"){if(raf)cancelAnimationFrame(raf);raf=0;
       const f=fit(space);if(f)f[0].clearRect(0,0,f[1],f[2]);document.querySelectorAll(".p").forEach(p=>p.style.transform="")}
-      last=0;if(lv==="off"){requestAnimationFrame(t=>{document.querySelectorAll("canvas.net3dc").forEach(cv=>drawNet(cv,t,16));document.querySelectorAll("canvas.wfline").forEach(cv=>drawConv(cv,t,16))})}else kick()},
-    after(){model=netModel();wfStat=(AI().workflows||[]).map(s=>s.status);countUp();
-      if(level==="off")requestAnimationFrame(t=>{document.querySelectorAll("canvas.net3dc").forEach(cv=>drawNet(cv,t,16));document.querySelectorAll("canvas.wfline").forEach(cv=>drawConv(cv,t,16))});else kick()},
+      last=0;if(lv==="off")requestAnimationFrame(paintAll);else kick()},
+    after(){const m0=model&&model.mode;model=netModel();if(model.mode!==m0)setView();sysM=sysModel();wfStat=(AI().workflows||[]).map(s=>s.status);countUp();
+      if(level==="off")requestAnimationFrame(paintAll);else kick()},
+    net(){model=netModel();setView();if(level==="off")requestAnimationFrame(paintAll);else kick()},
+    replay(on){rpOn=!!on;rpH=0;rpAcc=0;packets.clear();if(on&&window.onReplayHour)window.onReplayHour(0);if(level==="off")requestAnimationFrame(paintAll);else kick()},
     burst(){if(level==="off")return;warp=Math.min(1.5,warp+1);for(let i=0;i<8;i++)conv.push({u:-i*0.03,v:0.00028,h:"#00ffa3"});conv.sort((a,b)=>a.u-b.u);
       const fl=document.getElementById("flash");if(fl){fl.classList.add("on");setTimeout(()=>fl.classList.remove("on"),1800)}kick()}
   };
@@ -1171,11 +1470,11 @@ function render(){
   if(!snap)return;
   nav();header();ticker();
   const d=snap.desks.find(x=>x.name===tab);
-  $("#main").innerHTML=tab===SIM_TAB?renderSim():tab===AI_TAB?aiTab():tab===RISK_TAB?riskTab():tab===LEARN_TAB?learnTab():tab===MAP_TAB?mapTab():d?d.markets.map(marketBlock).join(""):overview();
+  $("#main").innerHTML=tab===SIM_TAB?renderSim():tab===AI_TAB?aiTab():tab===RISK_TAB?riskTab():tab===LEARN_TAB?learnTab():d?d.markets.map(marketBlock).join(""):overview();
   document.querySelectorAll(".tcard[data-g]").forEach(c=>c.onclick=()=>openDrawer(c.dataset.g));
   document.querySelectorAll(".mc[data-desk]").forEach(c=>c.onclick=()=>go(c.dataset.desk));
   const ga=$("#go_ai");if(ga)ga.onclick=e=>{e.preventDefault();go(AI_TAB)};
-  wireSim();
+  wireSim();wireLive();
   draw();
   FX.after();
 }

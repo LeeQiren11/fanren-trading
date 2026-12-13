@@ -159,13 +159,7 @@ def _demo_ai(s: Store) -> None:
                      ((now - td(minutes=200 - i * 17)).isoformat(), day.isoformat(),
                       "futures_cn" if "经理" in role or role == "主席" else "all", role, "demo-model", ok, tok,
                       "" if ok else "演示：中转接口超时"))
-    for i, (market, role, ok) in enumerate([("hq", "cio", 1), ("hq", "red", 1), ("hq", "score", 1), ("futures_cn", "pm", 1),
-                                            ("fut.metal", "bull", 1), ("fut.metal", "bear", 1), ("fut.metal", "blind", 1),
-                                            ("fut.metal", "lead", 1), ("fut.base", "bull", 1), ("fut.base", "bear", 0),
-                                            ("fut.base", "blind", 1), ("fut.base", "lead", 1)]):
-        s.db.execute("INSERT INTO ai_calls(ts,day,market,role,model,ok,tokens,detail) VALUES(?,?,?,?,?,?,?,?)",
-                     ((now - td(minutes=150 - i * 9)).isoformat(), day.isoformat(), market, role, "demo-model", ok,
-                      900 if ok else None, "演示：V2 编制席位" if ok else "演示：中转接口超时"))
+    _demo_team(s, now)
     rows = [(2, "4H 团队", "vegas@4h", "au2702", 1, "进场信号", "paper",
              "论点：演示，金价沿通道上行｜反方：演示，美元走强会压金价｜反证：跌破 604 说明判断错｜信心 0.6"),
             (3, "1H 团队", "rsi_range@1h", "ag2702", -1, "AI 否决", "paper", "论点：演示，白银区间上沿做空｜反方：演示，突破概率高｜信心 0.3"),
@@ -200,3 +194,83 @@ def _demo_ai(s: Store) -> None:
     s.db.execute("UPDATE job_runs SET started=?, finished=? WHERE status!='running'",
                  ((now - td(hours=5)).isoformat(), (now - td(hours=5, minutes=-1)).isoformat()))
     s.put("runner_heartbeat", now.isoformat())
+
+
+# Mirrors the V2 staffing tables (fanren/ai/team.py) so the demo can show desk meetings before that
+# work is merged. Only the in-memory demo store ever runs this.
+TEAM_DDL = """
+CREATE TABLE IF NOT EXISTS seat_opinions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, market TEXT NOT NULL, desk TEXT NOT NULL,
+  seat TEXT NOT NULL, meeting TEXT NOT NULL, symbol TEXT NOT NULL, product TEXT NOT NULL, side INTEGER NOT NULL,
+  setup TEXT NOT NULL, ref TEXT NOT NULL, p_win REAL, verdict TEXT NOT NULL, answer TEXT NOT NULL,
+  px_end TEXT, hit INTEGER, brier REAL, scored TEXT
+);
+CREATE TABLE IF NOT EXISTS team_flags (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, scope TEXT NOT NULL, target TEXT NOT NULL,
+  action TEXT NOT NULL, seat TEXT NOT NULL, reason TEXT NOT NULL, created TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS team_memos (
+  day TEXT NOT NULL, seat TEXT NOT NULL, created TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(day, seat)
+);
+"""
+
+
+def _demo_team(s: Store, now: datetime) -> None:
+    """Demo rows for the V2 seats: the 07:00 headquarters meeting, desk meetings with all four seats,
+    some already scored a week later. Every text says 演示."""
+    import json
+    from datetime import timedelta as td
+    s.db.executescript(TEAM_DDL)
+    day = now.date().isoformat()
+    for i, (market, role, ok) in enumerate([("hq", "hq_macro", 1), ("hq", "hq_redteam", 1), ("hq", "hq_cio", 1),
+                                            ("futures_cn", "mpm_futures", 1), ("cn_a", "mpm_cn_a", 1),
+                                            ("futures_cn", "desk_bull", 1), ("futures_cn", "desk_bear", 0)]):
+        s.db.execute("INSERT INTO ai_calls(ts,day,market,role,model,ok,tokens,detail) VALUES(?,?,?,?,?,?,?,?)",
+                     ((now - td(hours=9, minutes=-i * 4)).isoformat(), day, market, role, "demo-model", ok,
+                      900 if ok else None, "演示：V2 编制席位" if ok else "演示：中转接口超时"))
+    memos = [("macro", "演示：美元指数走弱，实际利率回落，对贵金属偏有利；铜受地产数据拖累。"),
+             ("redteam", "演示：事前验尸——如果今天亏钱，最可能是周末地缘消息跳空；有色组流动性偏薄。"),
+             ("cio", "演示：期货风险预算维持 1，A 股维持 0.5（股票组尚未交易）。"),
+             ("pm.futures", "演示：贵金属组按计划执行；有色组今天半仓，等红队说的流动性风险核对。")]
+    for seat, body in memos:
+        s.db.execute("INSERT OR REPLACE INTO team_memos VALUES(?,?,?,?)", (day, seat, (now - td(hours=9)).isoformat(), body))
+    s.db.execute("INSERT INTO team_flags(day,scope,target,action,seat,reason,created) VALUES(?,?,?,?,?,?,?)",
+                 (day, "desk", "base_metals", "half", "redteam", "演示：夜盘成交量低于 20 日均值一半（核对：看铜主力夜盘成交量）",
+                  (now - td(hours=9)).isoformat()))
+    meetings = [  # desk, hours ago, symbol, side, setup, scored?, verdict, answers
+        ("precious", 2, "au2702", 1, "vegas@4h", False, "放行·全仓",
+         {"bull": {"case": "演示：价格沿 Vegas 通道上沿运行，4H 动量回升，过关招式同向", "p_win": 0.64},
+          "bear": {"case": "演示：美元若反弹会压金价，通道上沿附近追多赔率一般", "invalidation": "演示：4H 收盘跌破 604",
+                   "invalid_price": 604, "p_win": 0.44},
+          "blind": {"premortem": "演示：假设亏了，最可能是周末地缘消息让周一跳空", "risk": "演示：周五夜盘持仓过周末",
+                    "check": "演示：看下周一前有没有已排期的重大事件", "force_half": False, "p_win": 0.55},
+          "lead": {"approve": True, "size": 1, "thesis": "演示：多方证据更硬，反方和盲点的风险已有止损覆盖",
+                   "bear_case": "演示：美元反弹", "invalidation": "演示：跌破 604", "p_win": 0.6}}),
+        ("precious", 3, "ag2702", -1, "rsi_range@1h", False, "否决",
+         {"bull": {"case": "演示：白银在区间上沿，RSI 超买，做空有统计优势", "p_win": 0.52},
+          "bear": {"case": "演示：区间已被测试三次，突破概率高，做空容易被挤", "invalidation": "演示：站上 7560", "p_win": 0.35},
+          "blind": {"premortem": "演示：假设亏了，最可能是金银比修复带白银补涨", "risk": "演示：金银比处在高位",
+                    "check": "演示：核对金银比是否高于 85", "force_half": True, "p_win": 0.4},
+          "lead": {"approve": False, "thesis": "演示：反方和盲点员都指向突破风险，按可信度加权后不过", "p_win": 0.38}}),
+        ("precious", 170, "au2702", 1, "donchian@4h", True, "放行·半仓",
+         {"bull": {"case": "演示：唐奇安上轨突破", "p_win": 0.6}, "bear": {"case": "演示：假突破常见", "p_win": 0.45},
+          "blind": {"premortem": "演示：央行发言", "force_half": True, "p_win": 0.5},
+          "lead": {"approve": True, "size": 0.5, "thesis": "演示：盲点员提出可核对风险，半仓", "p_win": 0.56}}),
+        ("base_metals", 4, "cu2701", 1, "donchian@1h", False, "放行·半仓",
+         {"bull": {"case": "演示：铜价突破 1H 唐奇安上轨", "p_win": 0.58},
+          "bear": {"case": "演示：地产数据偏弱，需求端没有改善", "invalidation": "演示：跌回 78200", "p_win": 0.42},
+          "blind": {"premortem": "演示：假设亏了，最可能是夜盘流动性差被扫止损", "risk": "演示：夜盘成交量偏低",
+                    "check": "演示：看铜主力夜盘成交量", "force_half": True, "p_win": 0.47},
+          "lead": {"approve": True, "size": 0.5, "thesis": "演示：多方占优，但盲点员的流动性风险成立，半仓", "p_win": 0.53}}),
+    ]
+    for did, h, sym, side, setup, scored, verdict, ans in meetings:
+        ts = (now - td(hours=h)).isoformat(timespec="seconds")
+        mkt = "futures_cn"
+        for seat, a in ans.items():
+            hit = (1 if seat in ("bull", "lead") else 0) if scored else None
+            p = a.get("p_win")
+            s.db.execute("INSERT INTO seat_opinions(ts,market,desk,seat,meeting,symbol,product,side,setup,ref,p_win,verdict,answer,"
+                         "hit,brier,scored) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                         (ts, mkt, did, seat, f"{mkt}:{sym}:{setup}:{ts}", sym, "".join(c for c in sym if c.isalpha()), side,
+                          setup, "0", p, verdict if seat == "lead" else "意见", json.dumps(a, ensure_ascii=False),
+                          hit, None if hit is None else round((p - hit) ** 2, 3), ts if scored else None))

@@ -69,21 +69,33 @@ def test_team_roster_is_69_ai_seats_and_dark_until_called():
 
 def test_a_seat_lights_only_from_its_own_calls():
     from fanren.ai.client import SCHEMA
+    from fanren.desk.demo import TEAM_DDL
     s = Store()
     s.db.execute(SCHEMA)
-    for market, role in (("futures_cn", "pm"), ("fut.metal", "blind"), ("all", "研究主管")):
+    s.db.executescript(TEAM_DDL)
+    for market, role in (("futures_cn", "pm"), ("hq", "hq_redteam"), ("all", "研究主管"), ("futures_cn", "desk_bull")):
         s.db.execute("INSERT INTO ai_calls(ts,day,market,role,model,ok,tokens,detail) VALUES(?,?,?,?,?,?,?,?)",
                      ((NOW).isoformat(), NOW.date().isoformat(), market, role, "m", 1, 10, ""))
+    s.db.execute("INSERT INTO seat_opinions(ts,market,desk,seat,meeting,symbol,product,side,setup,ref,p_win,verdict,answer)"
+                 " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                 (NOW.isoformat(), "futures_cn", "precious", "blind", "m1", "au2702", "au", 1, "vegas@4h", "600", 0.4, "意见",
+                  '{"premortem": "x", "check": "y", "force_half": true}'))
     s.log_decision(NOW, "futures_cn", "4H 团队", "vegas@4h", "au2702", 1, "风控拒绝", "paper", "超过 0.4%")
     s.log_decision(NOW, "futures_cn", "1H 团队", "donchian@1h", "IF2612", 1, "AI 否决", "paper", "论点：x")
     o = ai_view.build(s, NOW)["org"]
     fut = next(m for m in o["markets"] if m["key"] == "futures")
-    assert fut["pm"]["live"] and o["live"] == 2  # the legacy research role maps to no V2 seat
-    metal = next(g for g in fut["groups"] if g["key"] == "fut.metal")
+    # PM (legacy role) + red team + the one blind seat; research roles and per-market desk calls light nothing
+    assert fut["pm"]["live"] and o["live"] == 3
+    assert next(h for h in o["hq"] if h["key"] == "redteam")["hours"][23] == 1
+    metal = next(g for g in fut["groups"] if g["key"] == "precious")
     assert [x["live"] for x in metal["seats"]] == [False, False, True, False]
-    assert metal["proposals_7d"] == 1 and next(g for g in fut["groups"] if g["key"] == "fut.index")["proposals_7d"] == 1
+    assert metal["proposals_7d"] == 1 and next(g for g in fut["groups"] if g["key"] == "index_futures")["proposals_7d"] == 1
+    d = metal["detail"]
+    assert d["meetings"][0]["seats"]["blind"]["flag"] is True and d["decisions"][0]["symbol"] == "au2702"
+    assert dict(d["flow"])["开会"] == 1 and dict(d["flow"])["决策"] == 1
+    assert next(g for m in o["markets"] for g in m["groups"] if g["key"] == "cn_trend")["trading"] is False
     f = ai_view.funnel(s, NOW)
     assert f["steps"] == [["进入决策日志", 2], ["AI 这关之后", 1], ["风控这关之后", 0]]
     assert ai_view.risk_reasons(s, NOW) == [{"reason": "超过 0.4%", "n": 1}]
     p = ai_view.pulse(s, NOW)
-    assert len(p) == 24 and sum(h["ai"] for h in p) == 3 and sum(h["decisions"] for h in p) == 2
+    assert len(p) == 24 and sum(h["ai"] for h in p) == 4 and sum(h["decisions"] for h in p) == 2
