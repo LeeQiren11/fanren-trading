@@ -12,13 +12,14 @@ from fanren.data.futures import IBar
 from fanren.run import Runner
 from fanren.store import Store
 from fanren.trading.futures_desk import Feed
-from test_v15_restart import NOW, SYMBOL
+from test_v15_restart import NOW, SYMBOL, session_hours
 
 
 def runner(s, folder):
     def bars(sym):
         history = [(600,601,599,600)]*35 + [(600,604,599,603),(603,604,602,603),(590,591,588,590)]
-        return [IBar(sym,NOW+timedelta(hours=i-35),*(D(v) for v in row),100) for i,row in enumerate(history)]
+        hours = session_hours(NOW-timedelta(hours=1), 35) + [NOW+timedelta(hours=h) for h in (0,1,2)]
+        return [IBar(sym,ts,*(D(v) for v in row),100) for ts,row in zip(hours,history)]
     feed = Feed(lambda _: bars('AU0'), bars, lambda *_: {'2702':100})
     r = Runner(s,folder,{'futures_cn':feed,'comex':Feed(lambda _:[],lambda _:[])})
     r.cfg['futures_cn']={'products':{'au':'AU'}}

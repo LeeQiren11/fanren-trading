@@ -9,6 +9,7 @@ from fanren.core.scheduler import tick
 from fanren.data.futures import IBar
 from fanren.store import Store
 from test_v15_scheduler_trace import NOW, SYMBOL, runner
+from test_v15_restart import session_hours
 
 
 def test_paper_cycle_after_seven_observed_sessions(tmp_path, monkeypatch):
@@ -33,7 +34,7 @@ def test_paper_cycle_after_seven_observed_sessions(tmp_path, monkeypatch):
     for days_back in (9,8,7,6,3,2,1):
         cut = NOW - timedelta(days=days_back)
         def bars(sym):
-            return [IBar(sym,cut-timedelta(hours=i),D(600),D(601),D(599),D(600),100) for i in reversed(range(40))]
+            return [IBar(sym,ts,D(600),D(601),D(599),D(600),100) for ts in session_hours(cut,40)]
         feed.signal_1h, feed.contract_1h = bars, bars
         r.hourly(cut+timedelta(minutes=3))
     assert store.db.execute("SELECT count(*) FROM shadow_sessions").fetchone()[0] == 7

@@ -9,6 +9,8 @@ manager_policy = "optional" # 沿用已有降级规则；required 缺席拒绝�
 risk_per_trade = "0.003"   # 开仓手数 = 权益 × 0.3% ÷ (止损距离 × 合约乘数)，向下取整
 shadow_days = 7            # 过了八道关卡的招式先影子观察 7 天才进模拟盘
 max_pending_bars = 2       # 挂单在 2 根 K 线内没成交就作废
+quality_window = 20        # 行情清洗站：开仓前信号窗口最近 20 根 K 线都必须是 A 级（平仓不受影响）
+jump_atr_mult = "6"        # 收盘变动超过 6 倍 ATR 记“跳变待确认”，下一根站住才算数
 
 # 交易品种 -> 信号用的行情代码
 [futures_cn.products]

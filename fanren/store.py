@@ -97,6 +97,20 @@ CREATE TABLE IF NOT EXISTS risk_admissions (
  client TEXT PRIMARY KEY, market TEXT NOT NULL, tag TEXT NOT NULL, day TEXT NOT NULL, at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS admission_account ON risk_admissions(market,tag,at);
+CREATE TABLE IF NOT EXISTS bar_quality (
+ market TEXT NOT NULL, symbol TEXT NOT NULL, period TEXT NOT NULL, ts TEXT NOT NULL,
+ grade TEXT NOT NULL, reasons TEXT NOT NULL DEFAULT '', checked TEXT NOT NULL,
+ PRIMARY KEY(market,symbol,period,ts)
+);
+CREATE TABLE IF NOT EXISTS bar_quarantine (
+ id INTEGER PRIMARY KEY, market TEXT NOT NULL, symbol TEXT NOT NULL, period TEXT NOT NULL, ts TEXT NOT NULL,
+ source TEXT NOT NULL, payload TEXT NOT NULL, reasons TEXT NOT NULL, at TEXT NOT NULL,
+ UNIQUE(market,symbol,period,ts,payload)
+);
+CREATE TABLE IF NOT EXISTS bar_revisions (
+ id INTEGER PRIMARY KEY, market TEXT NOT NULL, symbol TEXT NOT NULL, period TEXT NOT NULL, ts TEXT NOT NULL,
+ old TEXT NOT NULL, new TEXT NOT NULL, source TEXT NOT NULL, at TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS kv (
   k TEXT PRIMARY KEY, v TEXT NOT NULL, updated TEXT NOT NULL
 );

@@ -184,6 +184,12 @@ class MarketPlugin(ABC):
                     return True
         return False
 
+    def bar_in_session(self, end: datetime, inst: Optional[Instrument] = None) -> bool:
+        """一根以 end 收尾的小时线是否碰到过连续交易时段（任意一刻开盘即算）。
+
+        交易所的开收盘都落在 15 分钟整点上，所以在这一小时的四个 15 分钟格里各取一个点看。"""
+        return any(self.is_open(end - timedelta(minutes=m), inst) for m in (1, 16, 31, 46))
+
     def expected_bar_end(self, now: datetime, inst: Optional[Instrument] = None,
                          lookback_h: int = 240) -> Optional[datetime]:
         """End (UTC) of the latest one-hour bar at or before `now` whose hour overlapped a continuous
