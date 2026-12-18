@@ -807,7 +807,7 @@ function sourceHealth(){
   const w=(AI().workflows||[]).find(s=>s.en==="INTEL"), L=LEARN();
   const top=w?`<div class="mx" style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:8px">${w.metrics.map(([k,v])=>`<div><span class="dim" style="font-size:11px">${esc(k)}</span><b style="display:block">${esc(v)}</b></div>`).join("")}</div>`:"";
   const feeds=(L.selection_feeds||[]).map(f=>`<tr><td>选股 · ${esc(MZ[f.market]||f.market)}</td><td>${esc(f.day||"—")}</td><td><span class="pill ${f.disabled?"":f.ok?"ok":"warn"}">${f.disabled?"未启用":f.ok?"正常":"异常("+f.error_count+")"}</span></td><td class="sub wrap">${esc((f.lines||[]).slice(0,2).join("；")||(f.errors||[])[0]||"—")}</td></tr>`).join("");
-  const ths=`<tr><td>同花顺 ThsFund</td><td>—</td><td><span class="pill ${L.ths_enabled?"ok":""}">${L.ths_enabled?"已启用":"已接适配器 · 默认关闭"}</span></td><td class="sub">需在 research.toml 开启 sources.ths.enabled</td></tr>`;
+  const ths=`<tr><td>同花顺研究源</td><td>—</td><td><span class="pill ${L.ths_enabled?"ok":""}">${L.ths_enabled?"已启用":"研究源未启用"}</span></td><td class="sub">只做研究，不是交易终端。需自备账号和 Key，在 research.toml 打开 sources.ths.enabled</td></tr>`;
   return top+`<table><tr><th>数据源</th><th>日期</th><th>状态</th><th>最近记录</th></tr>${feeds}${ths}</table>`;
 }
 function credPanel(){
@@ -976,7 +976,7 @@ function netModel(){
 
 /* ---------- 系统运行全景: every stage of the running system, live ---------- */
 const SYS_ST=[ // key, name, en, what it does
-  ["DATA","数据源","DATA","行情、交易日历、研究资料；A 股来自 AKShare（腾讯行情、新浪财报）"],
+  ["DATA","数据源","DATA","行情与日历来自 AKShare（A 股行情走腾讯/新浪）。同花顺只是研究适配器，默认未启用，不是交易终端"],
   ["INTEL","情报学习","INTEL","把资料整理成带编号的证据包，辩论里提出可检验的想法"],
   ["GATES","八道关卡","GATES","每个想法过 G1–G8，没过不上线"],
   ["SIGN","签署 · 影子","SIGN-OFF","正式招式先影子观察 7 天，才进模拟盘"],
@@ -995,7 +995,7 @@ function sysModel(){
   const o=ORG(), seatCalls=o.markets.reduce((n,m)=>n+m.groups.reduce((k,g)=>k+g.calls,0),0);
   const hq=o.hq.filter(h=>h.live).length, pm=o.markets.filter(m=>m.pm.live).length;
   const M={
-    DATA:[[v("INTEL","24h 资料"),"24h 资料"],[["失败",v("INTEL","失败")],["A股","腾讯/新浪"]]],
+    DATA:[[v("INTEL","24h 资料"),"24h 资料"],[["失败",v("INTEL","失败")],["A股","腾讯/新浪"],["同花顺","研究源未启用"]]],
     INTEL:[[v("IDEAS","排队"),"想法排队"],[["已检验",v("IDEAS","已检验")],["最新报告",v("INTEL","最新报告")||"—"]]],
     GATES:[[v("GATES","90 天试验"),"90 天试验"],[["招式",v("GATES","招式")]]],
     SIGN:[[v("SIGN-OFF","正式"),"正式招式"],[["观察",v("SIGN-OFF","观察")],["影子天数",v("SIGN-OFF","影子天数")]]],

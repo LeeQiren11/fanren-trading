@@ -23,8 +23,8 @@ def test_snapshot_empty_store():
     assert snap["ai"]["r_multiples"]["count"] == 0
     assert "止损距离" in snap["ai"]["r_multiples"]["note"]
     page = Path(__file__).parents[1].joinpath("fanren/desk/page.html").read_text(encoding="utf-8")
-    assert "待接数据" not in page and "同花顺国内数据端待接" not in page
-    assert "腾讯行情、新浪财报" in page and "已接适配器 · 默认关闭" in page
+    assert "待接数据" not in page and "同花顺国内数据端待接" not in page and "待接" not in page.split("选股漏斗")[0]
+    assert "研究源未启用" in page and "不是交易终端" in page
 
 
 def test_snapshot_demo_totals_by_currency():

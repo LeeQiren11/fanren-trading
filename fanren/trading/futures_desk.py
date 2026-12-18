@@ -239,14 +239,38 @@ class FuturesDesk:
         if qty <= 0:
             return
         exit_px = sum(d(px) * q for q, px in rows) / qty
-        key = f"r_trade:{self.mid}:{meta.get('mode')}:{meta.get('tag')}:{meta.get('symbol')}:{opened}"
-        if self.store.get(key) is not None:
+        key = self._r_key(meta)
+        prev = self.store.get(key) or {}
+        if prev.get("exit"):
             return
+        if prev.get("entry") and prev.get("stop"):
+            entry, stop = d(prev["entry"]), d(prev["stop"])
         self.store.put(key, {
-            "market": self.mid, "symbol": meta.get("symbol"), "setup": meta.get("setup"),
+            "market": self.mid, "symbol": meta.get("symbol"), "setup": meta.get("setup") or prev.get("setup"),
             "mode": meta.get("mode"), "tag": meta.get("tag"), "side": side,
             "entry": str(entry), "stop": str(stop), "exit": str(exit_px),
             "opened": opened, "closed": closed_at.isoformat(),
+        })
+
+    def _r_key(self, meta: dict) -> str:
+        return f"r_trade:{self.mid}:{meta.get('mode')}:{meta.get('tag')}:{meta.get('symbol')}:{meta.get('opened')}"
+
+    def _remember_stop(self, meta: dict) -> None:
+        """Store the opening stop as soon as the entry fills. Closing the position used to delete it."""
+        if not meta.get("opened") or self.store.get(self._r_key(meta)) is not None:
+            return
+        try:
+            entry, stop = d(meta["entry"]), d(meta["stop"])
+            side = int(meta["side"])
+        except (KeyError, TypeError, ValueError, ArithmeticError):
+            return
+        if abs(entry - stop) <= 0 or side not in (1, -1):
+            return
+        self.store.put(self._r_key(meta), {
+            "market": self.mid, "symbol": meta.get("symbol"), "setup": meta.get("setup"),
+            "mode": meta.get("mode"), "tag": meta.get("tag"), "side": side,
+            "entry": str(entry), "stop": str(stop), "exit": None,
+            "opened": meta["opened"], "closed": None,
         })
 
     # ---- 1. data ------------------------------------------------------------------------------
@@ -552,10 +576,12 @@ class FuturesDesk:
         self.store.record_fill(self.mid, r, mode, tag, ts=start, decision_id=o.get('decision_id'))
         self.store.put(volume_key, used + r.qty)
         o['filled_qty'] = already + r.qty
-        self.store.put(key, {"decision_id": o.get('decision_id'), 'client_id': o.get('client_id'), "protected_qty": o['filled_qty'], "symbol": sym, "mode": mode, "tag": tag, "side": o["side"], "stop": str(stop),
-                             "take": o.get("take"), "setup": o["setup"], "team": o["team"],
-                             "opened": meta.get('opened', b.ts.isoformat()), "checked": meta.get('checked', o['after']),
-                             "entry": str(acct.position(inst).avg_price)})
+        opened_meta = {"decision_id": o.get('decision_id'), 'client_id': o.get('client_id'), "protected_qty": o['filled_qty'], "symbol": sym, "mode": mode, "tag": tag, "side": o["side"], "stop": str(stop),
+                       "take": o.get("take"), "setup": o["setup"], "team": o["team"],
+                       "opened": meta.get('opened', b.ts.isoformat()), "checked": meta.get('checked', o['after']),
+                       "entry": str(acct.position(inst).avg_price)}
+        self.store.put(key, opened_meta)
+        self._remember_stop(opened_meta)
         self._log(b.ts, o["team"], o["setup"], sym, o["side"], f"开仓 {r.qty} 手 @ {r.price}", mode, o.get("why", ""), rep)
         return o['filled_qty'] == target
 
