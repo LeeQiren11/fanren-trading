@@ -31,7 +31,7 @@ watch = ["MGC.c", "SIL.c"]
 # 商业授权尚未核实：对外销售前必须逐项确认。
 [sources.akshare]
 licence = "MIT"
-enabled = false          # 服务器上 pip install akshare 并实测后再打开
+enabled = true          # 服务器上 pip install akshare 并实测后再打开
 research_only = true
 [sources.yfinance]
 licence = "Apache-2.0（非官方接口，限频，雅虎数据条款另计）"

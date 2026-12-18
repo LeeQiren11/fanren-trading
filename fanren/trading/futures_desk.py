@@ -242,7 +242,7 @@ class FuturesDesk:
     def refresh(self, now: datetime, rep: CycleReport) -> None:
         for p in self.products:
             bars, source = self._hourly(p, now, signal=True)
-            if not bars or self._stale(bars[-1].ts, now, self.plugin):
+            if not bars or self._stale(bars[-1].ts, now, self.plugin, self.inst(p)):
                 raise StaleFeed(f"{p}: missing or stale closed signal bar")
             sym = self.series(p)
             bars = [F.IBar(sym, b.ts, b.open, b.high, b.low, b.close, b.volume, b.oi, b.trading_day) for b in bars]

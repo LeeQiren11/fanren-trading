@@ -288,9 +288,11 @@ def test_backfill_is_resumable_and_sets_factor_listing_and_delisting_price():
     assert pit.listing(s, "cn_a", "600087")["delist_price"] == "5.5"
 
 
-def test_runner_starts_the_import_before_the_filters_and_skips_a_day_without_prices(tmp_path):
+def test_runner_starts_the_import_before_the_filters_and_skips_a_day_without_prices(tmp_path, monkeypatch):
     from fanren.core.scheduler import tick
     from fanren.run import Runner
+    disabled = {**S(), "akshare": False, "edgar": False}
+    monkeypatch.setattr(feeds, "settings", lambda *a, **k: disabled)
     r = Runner(Store(tmp_path / "x.sqlite"), tmp_path)
     js = [j for j in r.jobs() if j.name.endswith(".selection_data")]
     assert sorted(j.name for j in js) == ["cn_a.selection_data", "hk.selection_data", "us.selection_data"]
