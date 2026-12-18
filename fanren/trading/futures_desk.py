@@ -97,7 +97,8 @@ def real_feed(market_id: str, cfg: dict) -> Feed:
             raise ValueError(f"invalid COMEX delivery month for {product}")
         F.comex_contract_ticker(symbol, codes)
     return Feed(ysig, ycon, delivery_months=months,
-                router=Router(lambda ticker, now: F.comex_bars(ticker, "60m", client)))
+                router=Router(lambda ticker, now: F.comex_bars(ticker, "60m", client),
+                              lambda ticker, now: F.comex_hourly_sina(ticker, client)))
 
 
 def product_of(symbol: str) -> str:

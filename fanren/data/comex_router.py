@@ -1,4 +1,9 @@
-"""Automatic COMEX hourly routing. No daily substitution or interactive login."""
+"""Automatic COMEX hourly routing. No daily substitution or interactive login.
+
+Yahoo first. The free fallback is Sina's continuous gold and silver hourlies (no key).
+Databento stays off unless both FANREN_COMEX_DATABENTO=1 and DATABENTO_API_KEY are set,
+and is never contacted otherwise. Delivery months are not served by the free fallback.
+"""
 from __future__ import annotations
 
 import base64
@@ -84,12 +89,13 @@ def validated(ticker, bars, now, expected):
 
 class Router:
     """Keep cooldowns across desk instances within the runner."""
-    def __init__(self, yahoo):
+    def __init__(self, yahoo, sina=None):
         self.yahoo = yahoo
+        self.sina = sina or (lambda ticker, now: F.comex_hourly_sina(ticker))
         self.until = {}
 
     def read(self, ticker, now, expected, last=None):
-        providers = [("yahoo", self.yahoo)]
+        providers = [("yahoo", self.yahoo), ("sina", self.sina)]
         if os.getenv("FANREN_COMEX_DATABENTO") == "1" and os.getenv("DATABENTO_API_KEY"):
             providers.append(("databento", lambda t, at: databento(t, at, last)))
         failures = []

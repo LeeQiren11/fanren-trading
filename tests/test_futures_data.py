@@ -52,6 +52,22 @@ def test_sina_refuses_bad_rows():
         F.cn_bars("AU2905", "60m", client(lambda u: b"var _x=(null);"))
 
 
+def test_sina_global_hourly_is_beijing_bar_end():
+    rows = [{"d": "2026-12-18 06:00:00", "o": "4300.1", "h": "4302", "l": "4298", "c": "4301.5", "v": "0", "p": "0"},
+            {"d": "2026-12-18 08:00:00", "o": "4301.5", "h": "4304", "l": "4300", "c": "4303", "v": "0", "p": "0"}]
+    bars = F.parse_sina_global_hourly(sina_rows(rows), "GC=F")
+    assert bars[0].ts == datetime(2026, 12, 17, 22, 0, tzinfo=UTC)   # 06:00 Beijing
+    assert bars[1].ts == datetime(2026, 12, 18, 0, 0, tzinfo=UTC)
+    assert bars[0].symbol == "GC=F" and bars[0].volume == 0 and str(bars[0].close) == "4301.5"
+    with pytest.raises(SourceError):
+        F.parse_sina_global_hourly(b"<html>blocked</html>", "SI=F")
+
+
+def test_sina_hourly_refuses_delivery_month():
+    with pytest.raises(SourceError, match="no free COMEX hourly"):
+        F.comex_hourly_sina("MGCG27.CMX")
+
+
 def test_yahoo_parse_skips_nulls_and_uses_end_time():
     t0 = int(datetime(2026, 12, 8, 14, 0, tzinfo=UTC).timestamp())
     payload = {"chart": {"result": [{"timestamp": [t0, t0 + 3600, t0 + 7200],
