@@ -66,7 +66,7 @@ def test_free_sina_fallback_does_not_call_databento(monkeypatch):
     monkeypatch.delenv("FANREN_COMEX_DATABENTO", raising=False)
     monkeypatch.delenv("DATABENTO_API_KEY", raising=False)
     monkeypatch.setattr(R, "databento", lambda *a, **k: pytest.fail("paid request"))
-    monkeypatch.setattr(F, "comex_hourly_sina", lambda ticker, client=None: [replace(BAR, symbol=ticker)])
+    monkeypatch.setattr(F, "comex_hourly_sina", lambda ticker, client=None, now=None: [replace(BAR, symbol=ticker)])
     assert R.Router(lambda *a: []).read("GC=F", NOW, NOW) == ([BAR], "sina")
 
 
@@ -75,12 +75,14 @@ def test_sina_bars_keep_source_label(monkeypatch):
     store = Store()
     desk = FuturesDesk(store, "comex", real_feed("comex", cfg), cfg)
     monkeypatch.setattr(F, "comex_bars", lambda *a: [])
-    monkeypatch.setattr(F, "comex_hourly_sina", lambda ticker, client=None: [replace(BAR, symbol=ticker, volume=0)])
+    monkeypatch.setattr(F, "comex_hourly_sina", lambda ticker, client=None, now=None: [replace(BAR, symbol=ticker, volume=0)])
     monkeypatch.setattr(R, "databento", lambda *a, **k: pytest.fail("paid request"))
-    desk.refresh(NOW, CycleReport())
+    report = CycleReport()
+    desk.refresh(NOW, report)
     rows = store.db.execute(
         "SELECT symbol, source, volume FROM ibars WHERE period='1h' ORDER BY symbol").fetchall()
     assert rows == [("MGC.c", "sina", 0), ("SIL.c", "sina", 0)]
+    assert any("成交量为 0" in line and "模拟成交仍会被拒绝" in line for line in report.lines)
 
 
 def test_csv_contract_and_timestamps(enabled, monkeypatch):

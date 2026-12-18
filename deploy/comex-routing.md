@@ -4,7 +4,11 @@
 
 ## 启用条件
 
-正常轮询无需人工操作。主源沿用 Yahoo。Yahoo 失败后使用新浪免费小时线（`GlobalService.getMink`，黄金 `GC`、白银 `SI`），不需要密钥，也不会因此打开 Databento。该序列是连续主力报价，只服务于 `GC=F` 和 `SI=F`；具体交割月仍不走这条免费源。新浪把 K 线时间记成北京时间的收盘时刻，成交量字段为 0（源没有成交量，不是本系统填的）。影子观察仍要求成交量大于 0，撮合仍拒绝零成交量的 K 线，所以这条备用源能维持连续行情和研究用的小时线，不能代替有成交量的合约行情来成交。
+正常轮询无需人工操作。主源沿用 Yahoo。Yahoo 失败后使用新浪免费小时线（`https://gu.sina.cn/ft/api/jsonp.php/var _x=/GlobalService.getMink?symbol=GC&type=60`，白银把 `GC` 换成 `SI`）。不需要密钥，也不会因此打开 Databento。
+
+本地连续序列 `MGC.c` / `SIL.c` 来自 `GC=F` / `SI=F`（`config/paper.toml`）。新浪自己的 `MGC` 小时线停在 2019 年，`SIL` 是空的，所以备用源不请求这两个代码，而是把 `MGC=F` 和 `SIL=F` 映射到 `GC` 和 `SI`。具体交割月仍然不走这条免费源。
+
+新浪的时间是北京时间，表示这根 K 线的收盘时刻。最后一根常常还没收盘，会丢掉。成交量字段全部是 0，按原样保存，不编造成交量。撮合器仍然把 `volume <= 0` 当成不能成交并拒绝委托，这条规则不改。因此新浪备用源能恢复报价和信号用的小时线，模拟盘开仓和平仓在成交量仍为 0 时继续被拒绝。日志会写 `source=sina volume=0; paper fills stay blocked`。
 
 付费备用源仍是 Databento Historical API。仅在有 GLBX.MDP3 授权、预算和可用时效验证后，通过现有密钥管理系统向 fanren-runner 注入 DATABENTO_API_KEY 和 FANREN_COMEX_DATABENTO=1。缺少任一个条件时不发送付费请求。不要把密钥写入仓库、报告或命令行。更改服务环境需在维护窗口重启 runner。
 

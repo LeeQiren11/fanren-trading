@@ -32,8 +32,10 @@ SINA = "https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20_x=/"
 SINA_GLOBAL_MIN = "https://gu.sina.cn/ft/api/jsonp.php/var%20_x=/GlobalService.getMink"
 YAHOO = "https://query1.finance.yahoo.com/v8/finance/chart/"
 HEAD_SINA = {"Referer": "https://finance.sina.com.cn/"}
-# Continuous front quotes only. A delivery month is a different instrument.
-COMEX_FREE_HOURLY = {"GC=F": "GC", "SI=F": "SI"}
+# Sina symbol MGC stops in 2019 and SIL is empty, so those codes are never requested.
+# The desk stores the continuous quotes as MGC.c and SIL.c (paper.toml: MGC = GC=F, SIL = SI=F).
+# MGC=F / SIL=F therefore use the same GC / SI hourlies. A delivery month is still refused.
+COMEX_FREE_HOURLY = {"GC=F": "GC", "MGC=F": "GC", "SI=F": "SI", "SIL=F": "SI"}
 
 
 @dataclass(frozen=True)
@@ -222,18 +224,26 @@ def parse_sina_global_hourly(body: bytes, ticker: str) -> list[IBar]:
     return out
 
 
-def comex_hourly_sina(ticker: str, client: PoliteClient | None = None) -> list[IBar]:
-    """Free hourly bars for ``GC=F`` and ``SI=F``. No key and no paid request.
+def comex_hourly_sina(ticker: str, client: PoliteClient | None = None,
+                      now: datetime | None = None) -> list[IBar]:
+    """Free hourly bars for the GC and SI continuous quotes. No key and no paid request.
 
-    Sina does not publish a volume for these series (the field is 0). Delivery-month tickers
-    are refused: this series is the continuous front quote, not a specific contract.
+    ``MGC=F`` and ``SIL=F`` are the same Sina series as ``GC=F`` and ``SI=F``. The returned
+    bars keep the requested ticker so the router can label them. Volume is stored as Sina
+    reports it, which is 0; nothing is invented. The newest bar is often still forming
+    (its end is in the future) and is dropped when ``now`` is passed. Delivery months are refused.
     """
     product = COMEX_FREE_HOURLY.get(ticker)
     if product is None:
         raise SourceError(f"{ticker}: no free COMEX hourly series")
     client = client or PoliteClient(retries=0)
     body = client.get(SINA_GLOBAL_MIN, {"symbol": product, "type": 60}, HEAD_SINA)
-    return parse_sina_global_hourly(body, ticker)
+    bars = parse_sina_global_hourly(body, ticker)
+    if now is not None:
+        bars = [b for b in bars if b.ts <= now]
+    if not bars:
+        raise SourceError(f"{ticker}: 0 closed hourly bars from Sina")
+    return bars
 
 
 def comex_daily_sina(product: str, client: PoliteClient | None = None) -> list[IBar]:

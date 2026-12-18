@@ -91,7 +91,7 @@ class Router:
     """Keep cooldowns across desk instances within the runner."""
     def __init__(self, yahoo, sina=None):
         self.yahoo = yahoo
-        self.sina = sina or (lambda ticker, now: F.comex_hourly_sina(ticker))
+        self.sina = sina or (lambda ticker, now: F.comex_hourly_sina(ticker, now=now))
         self.until = {}
 
     def read(self, ticker, now, expected, last=None):
@@ -114,6 +114,9 @@ class Router:
                 failures.append(f"{name}:{code or type(exc).__name__}")
                 LOG.warning("COMEX %s rejected %s until %s", ticker, failures[-1], self.until[name, scope])
                 continue
+            if name == "sina" and bars and all(b.volume == 0 for b in bars):
+                LOG.warning("COMEX %s source=sina volume=0; hourly quotes kept; "
+                            "paper fills stay blocked because the matcher rejects volume<=0", ticker)
             LOG.info("COMEX %s source=%s skipped=%s", ticker, name, failures)
             return bars, name
         raise F.SourceError(f"{ticker}: no fresh hourly source ({', '.join(failures)})")
