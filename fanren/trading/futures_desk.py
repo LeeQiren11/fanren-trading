@@ -215,6 +215,40 @@ class FuturesDesk:
         self.store.log_decision(ts, self.mid, team, setup, symbol, side, action, mode, reason)
         rep.add(f"{setup} {symbol} {'多' if side == 1 else '空'} {action}" + (f"（{reason}）" if reason else ""))
 
+    def _archive_r(self, meta: dict, closed_at: datetime) -> None:
+        """Keep the opening stop distance after the position meta is deleted.
+
+        R is the price result only: (exit − entry) × side ÷ |entry − stop|. Fees are not in it.
+        The exit is the volume-weighted price of the closing fills for this position. Older
+        closes have no record, because the stop used to be discarded with the position.
+        """
+        try:
+            entry, stop = d(meta["entry"]), d(meta["stop"])
+            opened = meta["opened"]
+            side = int(meta["side"])
+        except (KeyError, TypeError, ValueError, ArithmeticError):
+            return
+        distance = abs(entry - stop)
+        if distance <= 0 or side not in (1, -1) or not opened:
+            return
+        close_side = "sell" if side == 1 else "buy"
+        rows = self.store.db.execute(
+            "SELECT qty, price FROM fills WHERE market=? AND mode=? AND tag=? AND symbol=? AND side=? AND ts>=?",
+            (self.mid, meta.get("mode"), meta.get("tag") or "", meta.get("symbol"), close_side, opened)).fetchall()
+        qty = sum(q for q, _px in rows)
+        if qty <= 0:
+            return
+        exit_px = sum(d(px) * q for q, px in rows) / qty
+        key = f"r_trade:{self.mid}:{meta.get('mode')}:{meta.get('tag')}:{meta.get('symbol')}:{opened}"
+        if self.store.get(key) is not None:
+            return
+        self.store.put(key, {
+            "market": self.mid, "symbol": meta.get("symbol"), "setup": meta.get("setup"),
+            "mode": meta.get("mode"), "tag": meta.get("tag"), "side": side,
+            "entry": str(entry), "stop": str(stop), "exit": str(exit_px),
+            "opened": opened, "closed": closed_at.isoformat(),
+        })
+
     # ---- 1. data ------------------------------------------------------------------------------
     @staticmethod
     def _stale(last_bar_end: datetime, now: datetime, plugin, inst=None) -> bool:
@@ -462,6 +496,7 @@ class FuturesDesk:
                 self._log(b.ts, o['team'], o['setup'], sym, o['side'], '部分平仓', mode,
                           f'成交 {r.qty}，待平 {remaining}', rep)
                 return False
+            self._archive_r(self.store.get(key) or {}, b.ts)
             self.store.db.execute("DELETE FROM kv WHERE k=?", (key,))
             self._log(b.ts, o["team"], o["setup"], sym, o["side"], "平仓", mode, o.get("why", ""), rep)
             return True
@@ -541,6 +576,7 @@ class FuturesDesk:
         o['filled_qty'] = int(o.get('filled_qty', 0)) + r.qty
         remaining = abs(acct.position(inst).qty)
         if not remaining:
+            self._archive_r(self.store.get(key) or {}, b.ts)
             self.store.db.execute("DELETE FROM kv WHERE k=?", (key,))
             self._log(b.ts, o["team"], o["setup"], sym, o["side"], "平仓", mode, o.get("why", ""), rep)
             return True
@@ -648,6 +684,7 @@ class FuturesDesk:
                 acct.apply(fill)
                 self.store.put(volume_key, used + fill.qty)
                 self.store.record_fill(self.mid, fill, m["mode"], m["tag"], ts=b.ts, decision_id=m.get('decision_id'))
+                self._archive_r(m, b.ts)
                 self.store.db.execute("DELETE FROM kv WHERE k=?", (key,))
                 if m["mode"] == "paper":
                     ledger.close(self.store, self.mid, product_of(m["symbol"]), f"{why} @ {px}", b.ts)
