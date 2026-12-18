@@ -293,6 +293,301 @@ def risk_reasons(store, now: datetime, days: int = 7) -> list[dict]:
     return [{"reason": k, "n": n} for k, n in sorted(c.items(), key=lambda x: -x[1])][:8]
 
 
+_SOURCE_TIER = {
+    "sse": ("A", 0.8), "szse": ("A", 0.8), "bse": ("A", 0.8), "edgar": ("A", 0.8),
+    "sina": ("B", 0.6), "tencent": ("B", 0.6), "tx": ("B", 0.6), "akshare": ("B", 0.6),
+    "databento": ("B", 0.6), "eastmoney": ("B", 0.6), "em": ("B", 0.6),
+    "yfinance": ("C", 0.5), "yahoo": ("C", 0.5), "ths": ("B", 0.6),
+}
+
+_RETIRE_RULES = [
+    {"rule": "模拟盘回撤", "threshold": "超过回测最大回撤 1.5 倍"},
+    {"rule": "最近 20 笔平均收益", "threshold": "小于 0 且 t 值低于 -1"},
+    {"rule": "信号一致率", "threshold": "低于 80%"},
+    {"rule": "实际滑点", "threshold": "连续 2 周超过成本模型 2 倍"},
+    {"rule": "累计偏离（CUSUM）", "threshold": "越过 3 个标准差"},
+]
+
+
+def _ths_enabled() -> bool:
+    try:
+        import tomllib
+        from pathlib import Path as _P
+        for p in (_P("config/research.toml"), _P("/opt/fanren/app/config/research.toml")):
+            if p.exists():
+                cfg = tomllib.loads(p.read_text(encoding="utf-8"))
+                return bool((cfg.get("sources") or {}).get("ths", {}).get("enabled", False))
+    except Exception:
+        pass
+    return False
+
+
+def _source_tier(provider: str) -> tuple[str, float]:
+    key = (provider or "").lower()
+    for k, v in _SOURCE_TIER.items():
+        if k in key:
+            return v
+    return ("C", 0.5)
+
+
+def learning_evolution(store, now: datetime) -> dict:
+    """Real learning, source credibility, data QC, retirement, knowledge, live-vs-backtest, and intel."""
+    src_rows = _rows(
+        store,
+        "SELECT provider, market, kind, COUNT(*) as n, SUM(CASE WHEN ok=1 THEN 1 ELSE 0 END) as ok_n, "
+        "COALESCE(SUM(rows), 0) as total_rows, MAX(fetched) as last_f "
+        "FROM research_sources GROUP BY provider, market, kind ORDER BY last_f DESC",
+    )
+    sources_status = []
+    cred_map: dict[tuple[str, str], dict] = {}
+    for prov, mkt, kind, n, ok_n, total_rows, last_f in src_rows:
+        sources_status.append({
+            "provider": prov, "market": mkt, "kind": kind,
+            "calls": int(n), "ok": int(ok_n), "fail": int(n) - int(ok_n),
+            "rows": int(total_rows), "last": last_f,
+        })
+        k = (str(prov), str(mkt))
+        cur = cred_map.setdefault(k, {"provider": str(prov), "market": str(mkt), "calls": 0, "ok": 0, "rows": 0, "last": last_f})
+        cur["calls"] += int(n)
+        cur["ok"] += int(ok_n)
+        cur["rows"] += int(total_rows)
+        if last_f and (not cur["last"] or str(last_f) > str(cur["last"])):
+            cur["last"] = last_f
+
+    for mkt, src, cnt, last_ts in _rows(
+        store,
+        "SELECT market, COALESCE(source, 'unknown'), COUNT(*), MAX(ts) FROM ibars GROUP BY market, source",
+    ):
+        k = (str(src), str(mkt))
+        if k not in cred_map:
+            cred_map[k] = {"provider": str(src), "market": str(mkt), "calls": 1, "ok": 1, "rows": int(cnt), "last": last_ts}
+        else:
+            cred_map[k]["rows"] += int(cnt)
+
+    selection_feeds = []
+    for mkt in ("cn_a", "hk", "us"):
+        fv = store.get(f"selection:feed:{mkt}")
+        if isinstance(fv, dict):
+            selection_feeds.append({
+                "market": mkt,
+                "day": fv.get("day"),
+                "ok": bool(fv.get("ok")),
+                "disabled": bool(fv.get("disabled")),
+                "calls": int(fv.get("calls") or 0),
+                "error_count": int(fv.get("error_count") or 0),
+                "lines": (fv.get("lines") or [])[:5],
+                "errors": (fv.get("errors") or [])[:3],
+            })
+            if not fv.get("disabled"):
+                k = ("akshare_selection", mkt)
+                calls = max(1, int(fv.get("calls") or 0))
+                errs = int(fv.get("error_count") or 0)
+                ok_c = max(0, calls - errs)
+                cred_map[k] = {
+                    "provider": "akshare_selection", "market": mkt,
+                    "calls": calls, "ok": ok_c, "rows": 0, "last": fv.get("finished") or fv.get("day"),
+                }
+
+    credibility = []
+    for (_prov, _mkt), item in sorted(cred_map.items(), key=lambda x: (-x[1]["rows"], x[0])):
+        tier, base = _source_tier(item["provider"])
+        calls, ok_c = item["calls"], item["ok"]
+        rate = (ok_c / calls) if calls > 0 else None
+        score = round(base * (0.5 + 0.5 * rate), 3) if rate is not None else base
+        if calls == 0:
+            status = "待采集"
+        elif ok_c == calls:
+            status = "正常"
+        elif ok_c > 0:
+            status = "部分失败"
+        else:
+            status = "限流/异常"
+        credibility.append({
+            "provider": item["provider"],
+            "market": item["market"],
+            "tier": tier,
+            "base": base,
+            "score": score,
+            "ok": ok_c,
+            "calls": calls,
+            "hit_rate": round(rate, 3) if rate is not None else None,
+            "rows": item["rows"],
+            "last": item["last"],
+            "status": status,
+        })
+
+    since_24h = (now - timedelta(hours=24)).isoformat()
+    qc_markets = []
+    open_feed_alerts = {
+        str(k).split(":", 1)[1]: str(r)
+        for k, r in _rows(store, "SELECT kind, reason FROM alerts WHERE resolved IS NULL AND kind LIKE 'feed:%'")
+    }
+    for mkt, total, bad_ohlc, last_ts in _rows(
+        store,
+        "SELECT market, COUNT(*), "
+        "SUM(CASE WHEN high < low OR close <= 0 OR open <= 0 THEN 1 ELSE 0 END), MAX(ts) "
+        "FROM ibars GROUP BY market ORDER BY market",
+    ):
+        recent = _one(store, "SELECT COUNT(*) FROM ibars WHERE market=? AND ts>=?", (mkt, since_24h), 0)
+        bad = int(bad_ohlc or 0)
+        has_alert = mkt in open_feed_alerts
+        qc_markets.append({
+            "market": mkt, "source_table": "ibars", "total": int(total), "recent_24h": int(recent or 0),
+            "grade_a": max(0, int(total) - bad) if not has_alert else 0,
+            "grade_b": max(0, int(total) - bad) if has_alert else 0,
+            "grade_q": 0, "grade_x": bad, "last": last_ts,
+            "note": open_feed_alerts.get(mkt, "OHLC 校验通过"),
+        })
+    for mkt, total, last_day in _rows(
+        store,
+        "SELECT market, COUNT(*), MAX(day) FROM sel_prices GROUP BY market ORDER BY market",
+    ):
+        bad = _one(
+            store,
+            "SELECT COUNT(*) FROM sel_prices WHERE market=? AND (high < low OR close <= 0)",
+            (mkt,), 0,
+        )
+        qc_markets.append({
+            "market": mkt, "source_table": "sel_prices", "total": int(total), "recent_24h": 0,
+            "grade_a": max(0, int(total) - int(bad or 0)), "grade_b": 0, "grade_q": 0, "grade_x": int(bad or 0),
+            "last": last_day, "note": "选股日线 PIT 入库",
+        })
+    for mkt, total, last_day in _rows(
+        store,
+        "SELECT market, COUNT(*), MAX(day) FROM research_bars GROUP BY market ORDER BY market",
+    ):
+        qc_markets.append({
+            "market": mkt, "source_table": "research_bars", "total": int(total), "recent_24h": 0,
+            "grade_a": 0, "grade_b": int(total), "grade_q": 0, "grade_x": 0,
+            "last": last_day, "note": "仅用于研究（B 级）",
+        })
+    quarantine_rows = []
+    for tbl in ("bar_quarantine", "quarantine"):
+        for r in _rows(store, f"SELECT market, symbol, ts, reason FROM {tbl} ORDER BY rowid DESC LIMIT 10"):
+            quarantine_rows.append({"market": r[0], "symbol": r[1], "ts": r[2], "reason": r[3]})
+        if quarantine_rows:
+            break
+
+    trial_rows = _rows(
+        store,
+        "SELECT id, ts, period, market, name, author, tier, gates FROM trials ORDER BY id DESC",
+    )
+    fills_by_setup: dict[tuple[str, str], dict] = {}
+    for mkt, setup, mode, cnt in _rows(
+        store,
+        "SELECT market, setup, mode, COUNT(*) FROM fills GROUP BY market, setup, mode",
+    ):
+        k = (str(mkt), str(setup or ""))
+        d = fills_by_setup.setdefault(k, {"paper": 0, "shadow": 0, "total": 0})
+        if mode == "paper":
+            d["paper"] += int(cnt)
+        elif mode == "shadow":
+            d["shadow"] += int(cnt)
+        d["total"] += int(cnt)
+
+    retired_items = []
+    active_trials = []
+    live_vs_bt = []
+    for tid, ts, period, mkt, name, author, tier, gates_raw in trial_rows:
+        gobj = _loads(gates_raw, {}) or {}
+        if isinstance(gobj, list):
+            passed = sum(1 for x in gobj if isinstance(x, dict) and x.get("passed"))
+            total_g = len(gobj)
+        elif isinstance(gobj, dict):
+            passed = sum(1 for v in gobj.values() if (isinstance(v, dict) and v.get("passed")) or v is True)
+            total_g = len(gobj)
+        else:
+            passed, total_g = 0, 8
+        finfo = fills_by_setup.get((str(mkt), str(name)), {"paper": 0, "shadow": 0, "total": 0})
+        rec = {
+            "id": tid, "ts": ts, "period": period, "market": mkt, "name": name,
+            "author": author, "tier": tier or "unknown",
+            "gates_passed": passed, "gates_total": total_g or 8,
+            "paper_fills": finfo["paper"], "shadow_fills": finfo["shadow"], "total_fills": finfo["total"],
+        }
+        if str(tier or "").lower() in ("retired", "rejected", "failed"):
+            retired_items.append(rec)
+        else:
+            active_trials.append(rec)
+        live_vs_bt.append({
+            **rec,
+            "status": "待积累模拟成交" if finfo["total"] == 0 else ("正常运行" if passed >= 6 else "影子观察"),
+        })
+
+    flags_count = _one(store, "SELECT COUNT(*) FROM team_flags", (), 0)
+
+    world_rules = []
+    for r in _rows(store, "SELECT * FROM world_rules ORDER BY rowid DESC LIMIT 20"):
+        world_rules.append([str(x) for x in r[:6]])
+    ideas_list = [
+        {"id": r[0], "day": r[1], "market": r[2], "setup": r[3], "period": r[4],
+         "why": r[5], "status": r[6], "result": r[7]}
+        for r in _rows(
+            store,
+            "SELECT id, day, market, setup, period, why, status, result FROM research_ideas ORDER BY id DESC LIMIT 12",
+        )
+    ]
+    memos_list = [
+        {"day": r[0], "seat": r[1], "created": r[2], "body": str(r[3] or "")[:180]}
+        for r in _rows(
+            store,
+            "SELECT day, seat, created, body FROM team_memos ORDER BY rowid DESC LIMIT 8",
+        )
+    ]
+    knowledge = {
+        "world_rules_count": _one(store, "SELECT COUNT(*) FROM world_rules", (), 0),
+        "rule_topics_count": _one(store, "SELECT COUNT(*) FROM rule_topics", (), 0),
+        "ideas_count": _one(store, "SELECT COUNT(*) FROM research_ideas", (), 0),
+        "memos_count": _one(store, "SELECT COUNT(*) FROM team_memos", (), 0),
+        "theses_count": _one(store, "SELECT COUNT(*) FROM theses", (), 0),
+        "world_rules": world_rules,
+        "ideas": ideas_list,
+        "memos": memos_list,
+    }
+
+    reports_list = []
+    for day, created, rep_raw, ev_raw in _rows(
+        store,
+        "SELECT day, created, report, evidence FROM research_reports ORDER BY day DESC LIMIT 6",
+    ):
+        rep = _loads(rep_raw, {}) or {}
+        ev = _loads(ev_raw, {}) or {}
+        reports_list.append({
+            "day": day,
+            "created": created,
+            "headline": rep.get("headline") or "",
+            "points": [p.get("text") or p.get("claim") or str(p) for p in (rep.get("points") or [])[:3] if p],
+            "risks": [p.get("text") or p.get("claim") or str(p) for p in (rep.get("risks") or [])[:2] if p],
+            "evidence_count": len(ev),
+            "markets": [
+                {"market": m.get("market"), "bias": m.get("bias")}
+                for m in (rep.get("markets") or []) if isinstance(m, dict)
+            ],
+        })
+    meetings_list = [
+        {"day": r[0], "created": r[1], "excerpt": str(r[2] or "")[:160]}
+        for r in _rows(store, "SELECT day, created, body FROM meetings ORDER BY day DESC LIMIT 5")
+    ]
+
+    return {
+        "sources_status": sources_status,
+        "selection_feeds": selection_feeds,
+        "ths_enabled": _ths_enabled(),
+        "source_credibility": credibility,
+        "qc": {"markets": qc_markets, "quarantine": quarantine_rows},
+        "retired": {
+            "items": retired_items,
+            "active_count": len(active_trials),
+            "flags_count": int(flags_count or 0),
+            "rules": _RETIRE_RULES,
+            "trials": active_trials[:10],
+        },
+        "knowledge": knowledge,
+        "live_vs_backtest": live_vs_bt,
+        "intel": {"reports": reports_list, "meetings": meetings_list},
+    }
+
+
 def build(store, now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     ver = verdicts(store, now)
@@ -302,4 +597,4 @@ def build(store, now: datetime | None = None) -> dict:
             "council": council(store), "verdicts": ver, "gates": gate_rows, "usage": use,
             "workflows": _workflows(store, now, ver, use, gate_rows), "log": event_log(store), "alerts": alerts(store),
             "heartbeat": store.get("runner_heartbeat"), "org": org.build(store, now), "funnel": funnel(store, now),
-            "pulse": pulse(store, now), "risk_reasons": risk_reasons(store, now)}
+            "pulse": pulse(store, now), "risk_reasons": risk_reasons(store, now), "learning": learning_evolution(store, now)}

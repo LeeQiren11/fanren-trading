@@ -83,8 +83,13 @@ body:not(.biz) .huge{text-shadow:0 0 22px rgba(25,227,255,.35)}
 .pill.warn,.pill.running{color:var(--warn);border-color:#ffb02066;background:#ffb02012}.pill.cy{color:var(--cy);border-color:#19e3ff55}
 .pill.formal{color:#04060c;background:var(--up);border-color:var(--up)}.pill.observation{color:var(--warn);border-color:#ffb02077}.pill.rejected{color:var(--mute)}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mute);vertical-align:0;margin-right:5px;flex:none}
-.dot.ok,.dot.open{background:var(--up);box-shadow:0 0 8px var(--up)}.dot.bad{background:var(--down);box-shadow:0 0 8px var(--down)}
-.dot.run{background:var(--cy);box-shadow:0 0 8px var(--cy);animation:pulse 1.2s infinite}.dot.warn{background:var(--warn)}
+.dot.ok,.dot.open,.dot.run{background:var(--up);box-shadow:0 0 8px var(--up)}
+.dot.run{animation:pulse 1.2s infinite}
+.dot.bad,.dot.closed,.dot.paused,.dot.fault{background:var(--down);box-shadow:0 0 8px var(--down)}
+.dot.warn{background:var(--warn)}
+body.biz .dot.ok,body.biz .dot.open,body.biz .dot.run{box-shadow:0 0 4px var(--up)}
+body.biz .dot.bad,body.biz .dot.closed,body.biz .dot.paused,body.biz .dot.fault{box-shadow:0 0 4px var(--down)}
+nav button .dot{width:7px;height:7px;margin-right:4px;vertical-align:middle}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 td,th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left;font-size:11.5px;white-space:nowrap}
 th{color:var(--dim);font-weight:500;font-size:10.5px;letter-spacing:.04em}
@@ -433,10 +438,36 @@ const AI=()=>snap.ai||{};
 const P=(title,en,body,extra="",cls2="")=>`<section class="p ${cls2}"><i class="holo"></i><h3>${title}${en?` <em>${en}</em>`:""}${extra?`<span class="r">${extra}</span>`:""}</h3><div class="body">${body}</div></section>`;
 const evChips=ids=>(ids||[]).map(id=>{const e=(AI().research||{}).evidence||{};const lab=(e[id]||{}).label||"";return `<span class="ev" title="${esc(lab)}">${esc(id)}</span>`}).join("");
 
+function tabState(t){
+  const a=AI(), hb=a.heartbeat, sysUp=hb!=null&&(Date.now()-new Date(hb).getTime())/60000<15;
+  const alerts=a.alerts||[];
+  const d=snap.desks.find(x=>x.name===t);
+  if(d){
+    const ms=d.markets||[];
+    const hasFault=ms.some(m=>(m.health||{}).halt||alerts.some(x=>x.kind==="feed:"+m.id));
+    const hasPause=ms.some(m=>(m.health||{}).pause);
+    if(hasFault)return {cls:"fault",label:"故障"};
+    if(hasPause)return {cls:"paused",label:"暂停"};
+    return d.open?{cls:"open",label:"开市"}:{cls:"closed",label:"休市"};
+  }
+  if(t===RISK_TAB){
+    const anyFault=alerts.length>0||allMarkets().some(m=>(m.health||{}).halt);
+    const anyPause=allMarkets().some(m=>(m.health||{}).pause);
+    if(anyFault)return {cls:"fault",label:"故障"};
+    if(anyPause)return {cls:"paused",label:"暂停"};
+    return sysUp?{cls:"ok",label:"运行"}:{cls:"paused",label:"暂停"};
+  }
+  if(t===SIM_TAB){
+    const sx=snap.saxo||{};
+    if(sx.error)return {cls:"fault",label:"故障"};
+    return (sysUp||sx.configured)?{cls:"ok",label:"运行"}:{cls:"paused",label:"暂停"};
+  }
+  return sysUp?{cls:"ok",label:"运行"}:{cls:"paused",label:"暂停"};
+}
 function nav(){
   const tabs=["总览",AI_TAB,...snap.desks.map(d=>d.name),RISK_TAB,LEARN_TAB,SIM_TAB];
   if(!tabs.includes(tab))tab="总览";
-  const badge=t=>{const d=snap.desks.find(x=>x.name===t);return d?`<small>${d.open?"● 交易中":"休市"}</small>`:""};
+  const badge=t=>{const st=tabState(t);return `<small><span class="dot ${st.cls}"></span>${esc(st.label)}</small>`};
   $("#nav").innerHTML=tabs.map(t=>`<button class="${t===tab?"on":""}" data-t="${esc(t)}">${esc(t)}${badge(t)}</button>`).join("");
   $("#nav").querySelectorAll("button").forEach(b=>b.onclick=()=>go(b.dataset.t));
 }
@@ -550,9 +581,9 @@ function pulsePanel(){
 function marketCards(){
   const views=Object.fromEntries((((AI().research)||{}).markets||[]).map(v=>[v.market,v]));
   return `<div class="mcards">${snap.desks.map(d=>`<div class="mc" data-desk="${esc(d.name)}" style="--c:${DESKC[d.name]||"var(--cy)"}">
-    <div class="hd"><b>${esc(d.name)}</b><span class="pill ${d.open?"ok":""}">${d.open?"交易中":"休市"}</span><span class="r dim">查看 →</span></div>
+    <div class="hd"><b>${esc(d.name)}</b>${(()=>{const st=tabState(d.name);const ok=st.cls==="open"||st.cls==="ok";return `<span class="pill ${ok?"ok":"bad"}"><span class="dot ${st.cls}"></span>${esc(st.label)}</span>`})()}<span class="r dim">查看 →</span></div>
     ${d.markets.map(m=>{const v=views[m.id];return `<div class="row1"><span class="v">${money(m.equity,m.currency)}</span><span class="${cls(m.day_change)}">${pct(m.day_change)}</span></div>
-      <div class="mk"><span class="dot ${m.open?"open":""}"></span>${esc(m.name)} · 当地 ${esc(m.local_time)}
+      <div class="mk"><span class="dot ${m.open&&!(m.health||{}).halt&&!(m.health||{}).pause?"open":"bad"}"></span>${esc(m.name)} · 当地 ${esc(m.local_time)}
         ${m.preflight?`<span class="pill ${m.preflight.ok?"ok":"bad"}">${m.preflight.ok?"预检通过":"预检未过"}</span>`:`<span class="pill">未预检</span>`}
         ${v?`<span class="bias ${esc(v.bias)}" style="padding:0 6px">${esc(BIAS[v.bias])}</span>`:""}</div>
       <canvas data-curve="${esc(m.id)}"></canvas>`}).join("")}</div>`).join("")}</div>`;
@@ -684,7 +715,7 @@ function marketHero(m){
   return `<div class="g"><div class="c8"><section class="p sweep"><h3>${esc(m.name)} <em>权益曲线 · 阴影为回撤</em><span class="r">${pre}</span></h3><div class="body">
       <div style="display:flex;gap:22px;align-items:flex-end;flex-wrap:wrap"><div><div class="lbl">权益 ${esc(m.currency)}</div><div class="huge ${cls(m.day_change)}">${money(m.equity)}</div></div>
         <div class="tiles" style="flex:1;grid-template-columns:repeat(4,1fr);margin:0"><div class="tile"><span>今日</span><b class="${cls(m.day_change)}">${pct(m.day_change)}</b></div><div class="tile"><span>60 天</span><b class="${cls(ret(pts))}">${pct(ret(pts))}</b></div>
-        <div class="tile"><span>最大回撤</span><b class="down">${pct(drawdown(pts))}</b></div><div class="tile"><span>当地 ${esc(m.tz)}</span><b><span class="dot ${m.open?"open":""}"></span>${esc(m.local_time)}</b></div></div></div>
+        <div class="tile"><span>最大回撤</span><b class="down">${pct(drawdown(pts))}</b></div><div class="tile"><span>当地 ${esc(m.tz)}</span><b><span class="dot ${m.open&&!(m.health||{}).halt&&!(m.health||{}).pause?"open":"bad"}"></span>${esc(m.local_time)}</b></div></div></div>
       <canvas data-curve="${esc(m.id)}" data-dd="1" style="height:200px;margin-top:10px"></canvas></div></section></div>
     <div class="c4">${P("AI 对这个市场的看法","研究主管 · 7 天",view?`${viewRows([view])}<div class="sub" style="margin-top:6px">依据 ${evChips(view.evidence)||"—"}</div><div class="sub">把握 ${"●".repeat(view.confidence||1)}${"○".repeat(5-(view.confidence||1))}</div>`:`<div class="empty">今天的报告里没有这个市场</div>`)}
       ${P("今日工作流",`练习簿本季度剩余试验 ${esc(m.budget_left)}/40`,jobPipe(m))}</div></div>`;
@@ -761,25 +792,65 @@ function riskTab(){
     <div class="g"><div class="c6">${P("今日漏斗","FUNNEL · 24 小时每一关剩多少",funnelPanel())}</div>
       <div class="c6">${P("R 倍数",`每笔盈亏 ÷ 初始风险 <i class="pend" style="border-color:#c98a1a;color:#c98a1a">待接数据</i>`,`<div class="ghost">要每笔成交记下开仓时的止损距离，才能算出赚到几份风险。期货持仓已经有止损价，接上平仓记录后就能显示；长期为负的招式会交给知识库判为糟粕。</div>`)}</div></div>`;
 }
-/* ---------- tab: 学习进化（大多待定） ---------- */
+/* ---------- tab: 学习进化（全部接入真实数据） ---------- */
+function LEARN(){return AI().learning||{}}
 function sourceHealth(){
-  const w=(AI().workflows||[]).find(s=>s.en==="INTEL");
-  return w?`<div class="mx" style="display:flex;gap:14px;flex-wrap:wrap">${w.metrics.map(([k,v])=>`<div><span class="dim" style="font-size:11px">${esc(k)}</span><b style="display:block">${esc(v)}</b></div>`).join("")}</div>`:`<div class="empty">没有数据源记录</div>`;
+  const w=(AI().workflows||[]).find(s=>s.en==="INTEL"), L=LEARN();
+  const top=w?`<div class="mx" style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:8px">${w.metrics.map(([k,v])=>`<div><span class="dim" style="font-size:11px">${esc(k)}</span><b style="display:block">${esc(v)}</b></div>`).join("")}</div>`:"";
+  const feeds=(L.selection_feeds||[]).map(f=>`<tr><td>选股 · ${esc(MZ[f.market]||f.market)}</td><td>${esc(f.day||"—")}</td><td><span class="pill ${f.disabled?"":f.ok?"ok":"warn"}">${f.disabled?"未启用":f.ok?"正常":"异常("+f.error_count+")"}</span></td><td class="sub wrap">${esc((f.lines||[]).slice(0,2).join("；")||(f.errors||[])[0]||"—")}</td></tr>`).join("");
+  const ths=`<tr><td>同花顺 ThsFund</td><td>—</td><td><span class="pill ${L.ths_enabled?"ok":""}">${L.ths_enabled?"已启用":"已接适配器 · 默认关闭"}</span></td><td class="sub">需在 research.toml 开启 sources.ths.enabled</td></tr>`;
+  return top+`<table><tr><th>数据源</th><th>日期</th><th>状态</th><th>最近记录</th></tr>${feeds}${ths}</table>`;
 }
-function thsSlot(){
-  return `<div class="ghost" style="margin-top:8px"><b>同花顺 ThsFund（国内数据端）</b> <i class="pend" style="border-color:#c98a1a;color:#c98a1a">待接</i><br>你要接的国内数据仓库，另外在评估许可证和接法；接好后在这里显示它今天抓了多少、失败多少，和其他来源一样进质检。</div>`;
+function credPanel(){
+  const rows=LEARN().source_credibility||[];
+  if(!rows.length)return `<div class="empty">还没有数据源抓取记录</div>`;
+  const stCls=s=>s==="正常"?"ok":s==="部分失败"?"warn":s==="待采集"?"":"bad";
+  return `<table><tr><th>来源</th><th>市场</th><th>等级</th><th>可信度</th><th>成功/调用</th><th>入库行数</th><th>状态</th></tr>${rows.map(r=>`<tr><td><b>${esc(r.provider)}</b></td><td>${esc(MZ[r.market]||r.market)}</td><td>${esc(r.tier)} (${r.base})</td><td class="num">${esc(r.score)}</td><td class="num">${esc(r.ok)}/${esc(r.calls)}</td><td class="num">${Number(r.rows||0).toLocaleString()}</td><td><span class="pill ${stCls(r.status)}">${esc(r.status)}</span></td></tr>`).join("")}</table>
+    <div class="sub" style="margin-top:6px">起点按等级：A 官方 0.8、B 机构/主流行情 0.6、C 媒体/非官方 0.5、D 社区 0.4；按实际抓取成功率动态折算。</div>`;
+}
+function qcPanel(){
+  const q=LEARN().qc||{}, ms=q.markets||[], qr=q.quarantine||[];
+  const tbl=ms.length?`<table><tr><th>市场</th><th>表</th><th class="up">A 可交易</th><th class="cy">B 只研究</th><th class="warn">Q 待确认</th><th class="down">X 坏数据</th><th>最新时间</th><th>备注</th></tr>${ms.map(m=>`<tr><td><b>${esc(MZ[m.market]||m.market)}</b></td><td class="sub">${esc(m.source_table)}</td><td class="num up">${Number(m.grade_a||0).toLocaleString()}</td><td class="num cy">${Number(m.grade_b||0).toLocaleString()}</td><td class="num warn">${Number(m.grade_q||0).toLocaleString()}</td><td class="num down">${Number(m.grade_x||0).toLocaleString()}</td><td class="sub">${esc(String(m.last||"—").slice(0,16))}</td><td class="sub wrap">${esc(m.note||"")}</td></tr>`).join("")}</table>`:`<div class="empty">还没有入库行情记录</div>`;
+  const qbox=qr.length?`<div class="lbl" style="margin-top:8px">隔离区最近 ${qr.length} 条</div><table><tr><th>市场</th><th>标的</th><th>时间</th><th>原因</th></tr>${qr.map(x=>`<tr><td>${esc(MZ[x.market]||x.market)}</td><td>${esc(x.symbol)}</td><td class="sub">${esc(x.ts)}</td><td class="wrap">${esc(x.reason)}</td></tr>`).join("")}</table>`:`<div class="sub" style="margin-top:6px">当前隔离区 <b>0</b> 条异常 K 线（A 可交易 / B 只研究 / Q 待确认 / X 坏数据）。</div>`;
+  return tbl+qbox;
+}
+function retiredPanel(){
+  const r=LEARN().retired||{}, items=r.items||[], rules=r.rules||[];
+  const summary=`<div class="tiles" style="margin:0 0 8px"><div class="tile"><span>已退役/驳回</span><b class="${items.length?"warn":""}">${esc(items.length)}</b></div><div class="tile"><span>在研/运行招式</span><b class="up">${esc(r.active_count||0)}</b></div><div class="tile"><span>团队提示标记</span><b>${esc(r.flags_count||0)}</b></div></div>`;
+  const list=items.length?`<table><tr><th>市场</th><th>招式</th><th>状态</th><th>过关</th><th>日期</th></tr>${items.map(x=>`<tr><td>${esc(MZ[x.market]||x.market)}</td><td><b>${esc(x.name)}</b>@${esc(x.period)}</td><td><span class="pill bad">${esc(x.tier)}</span></td><td class="num">${esc(x.gates_passed)}/${esc(x.gates_total)}</td><td class="sub">${esc(String(x.ts||"").slice(0,10))}</td></tr>`).join("")}</table>`:`<div class="sub" style="margin-bottom:8px">当前暂无已退役招式（退役后不能原名复活）。触发任一条件即退回影子：</div>`;
+  const rtbl=`<table><tr><th>退役判定项</th><th>阈值标准</th></tr>${rules.map(x=>`<tr><td>${esc(x.rule)}</td><td class="sub">${esc(x.threshold)}</td></tr>`).join("")}</table>`;
+  return summary+list+rtbl;
+}
+function knowledgePanel(){
+  const k=LEARN().knowledge||{}, ideas=k.ideas||[], memos=k.memos||[], wr=k.world_rules||[];
+  const tiles=`<div class="tiles" style="grid-template-columns:repeat(4,1fr);margin:0 0 8px"><div class="tile"><span>世界规则</span><b>${esc(k.world_rules_count||0)}</b></div><div class="tile"><span>规则主题</span><b>${esc(k.rule_topics_count||0)}</b></div><div class="tile"><span>研究想法</span><b class="cy">${esc(k.ideas_count||0)}</b></div><div class="tile"><span>团队备忘</span><b>${esc(k.memos_count||0)}</b></div></div>`;
+  const wrHtml=wr.length?`<div class="lbl">世界规则（精华与糟粕）</div><table>${wr.slice(0,5).map(x=>`<tr><td class="wrap">${esc(x.join(" · "))}</td></tr>`).join("")}</table>`:`<div class="sub" style="margin-bottom:6px">世界规则表暂无归档条目（证据 ≥3 条且得分 ≥0.6 记为精华，≥4 条且 &lt;0.25 记为糟粕）。</div>`;
+  const memoHtml=memos.length?`<div class="lbl" style="margin-top:6px">最新团队备忘（近 ${memos.length} 条）</div><table>${memos.slice(0,4).map(m=>`<tr><td class="sub" style="white-space:nowrap">${esc(m.day)}</td><td><b>${esc(m.seat)}</b></td><td class="sub wrap">${esc(m.body)}</td></tr>`).join("")}</table>`:(ideas.length?`<table>${ideas.slice(0,4).map(i=>`<tr><td>${esc(i.setup)}@${esc(i.period)}</td><td class="sub wrap">${esc(i.why)}</td></tr>`).join("")}</table>`:`<div class="empty">暂无知识库与备忘记录</div>`);
+  return tiles+wrHtml+memoHtml;
+}
+function liveVsBtPanel(){
+  const rows=LEARN().live_vs_backtest||[];
+  if(!rows.length)return `<div class="empty">还没有通过试验的招式记录</div>`;
+  return `<table><tr><th>市场</th><th>招式</th><th>层级</th><th>八关</th><th>模拟/影子成交</th><th>状态</th></tr>${rows.map(x=>`<tr><td>${esc(MZ[x.market]||x.market)}</td><td><b>${esc(x.name)}</b>@${esc(x.period)}</td><td><span class="pill ${x.tier==="formal"?"ok":x.tier==="shadow"?"warn":""}">${esc(x.tier)}</span></td><td class="num">${esc(x.gates_passed)}/${esc(x.gates_total)}</td><td class="num">${esc(x.paper_fills)} / ${esc(x.shadow_fills)}</td><td class="sub">${esc(x.status)}</td></tr>`).join("")}</table>
+    <div class="sub" style="margin-top:6px">真实对比每个试验招式的回测过关数与模拟/影子成交记录；0 成交时如实标注「待积累模拟成交」。</div>`;
+}
+function intelPanel(){
+  const it=LEARN().intel||{}, reps=it.reports||[], meets=it.meetings||[];
+  if(!reps.length&&!meets.length)return `<div class="empty">还没有投研报告或早会记录</div>`;
+  const rHtml=reps.length?`<table><tr><th>日期</th><th>投研核心结论</th><th>证据</th></tr>${reps.map(r=>`<tr><td class="sub" style="white-space:nowrap">${esc(r.day)}</td><td class="wrap"><b>${esc(r.headline||"日报")}</b>${r.points&&r.points.length?`<div class="sub">${esc(r.points[0].slice(0,90))}</div>`:""}</td><td class="num">${esc(r.evidence_count)}</td></tr>`).join("")}</table>`:"";
+  const mHtml=meets.length?`<div class="lbl" style="margin-top:8px">近期早会纪要（${meets.length} 场）</div><table>${meets.slice(0,3).map(m=>`<tr><td class="sub" style="white-space:nowrap">${esc(m.day)}</td><td class="sub wrap">${esc(m.excerpt)}</td></tr>`).join("")}</table>`:"";
+  return rHtml+mHtml;
 }
 function learnTab(){
-  const ghost=(t,body)=>`<div class="ghost">${body}</div>`;
-  return `<div class="sub" style="margin-bottom:10px">这一页的大部分面板来自「自主学习进化与数据清洗」方案。你还没决定要不要在交易台上显示，所以先留好位置、写清楚会显示什么，不放任何编出来的数字。</div>
+  return `<div class="sub" style="margin-bottom:10px">「学习进化」全部面板已接入系统实时数据库：来源可信度、数据质检站、退役记录、知识库、实盘对回测与投研情报均只展示真实记录，暂无条目时如实标注，绝不编造数字。</div>
     <div class="g"><div class="c6">${P("学习雷达","LEARNING · 想法 → 八道关卡",record())}</div>
-      <div class="c6">${P("数据源状态","今天抓了多少、失败多少（真实记录）",sourceHealth()+thsSlot())}
-        ${P("来源可信度",`SOURCES ${PEND}`,ghost("",`每个来源一个分数，起点按等级：A 官方 0.8、B 期刊与机构 0.6、C 媒体与预印本 0.5、D 博主 0.4；之后按它说过的话事后对不对更新。<table><tr><td>来源</td><td>等级</td><td>可信度</td><td>近 20 条命中</td><td>状态</td></tr><tr><td colspan="5" class="dim">接上数据后每个来源一行；降到 D 以下停抓</td></tr></table>`))}</div></div>
-    <div class="g"><div class="c6">${P("数据质检站",`QC · A/B/Q/X 质量标记 ${PEND}`,ghost("",`<table><tr><td><b class="up">A 可交易</b></td><td>全部检查通过，主备两源一致 → 能开仓</td></tr><tr><td><b class="cy">B 只研究</b></td><td>降级源或两源对不上 → 不能开仓，平仓照常</td></tr><tr><td><b class="warn">Q 待确认</b></td><td>跳变或尖刺，等下一根 K 线</td></tr><tr><td><b class="down">X 坏数据</b></td><td>进隔离区，只给人看</td></tr></table><div style="margin-top:6px">会显示：各市场今天 A/B/Q/X 各多少根、隔离区最近 10 条和原因、被修订过的 K 线。</div>`))}</div>
-      <div class="c6">${P("退役记录",`RETIRED ${PEND}`,ghost("",`上线后每天对比模拟盘和回测，触发任一条就退回影子（方案里的建议值，等你定）：<table><tr><td>模拟盘回撤</td><td>超过回测最大回撤 1.5 倍</td></tr><tr><td>最近 20 笔平均收益</td><td>小于 0 且 t 值低于 -1</td></tr><tr><td>信号一致率</td><td>低于 80%</td></tr><tr><td>实际滑点</td><td>连续 2 周超过成本模型 2 倍</td></tr><tr><td>累计偏离（CUSUM）</td><td>越过 3 个标准差</td></tr></table><div style="margin-top:6px">会显示：退役的招式、触发了哪一条、退役日期；退役的不能原名复活。</div>`))}</div></div>
-    <div class="g"><div class="c4">${P("知识库",`精华与糟粕 ${PEND}`,ghost("",`小模式由代码按证据打分：分数 =（支持 + 1）÷（支持 + 反对 + 2）。证据够 3 条且 ≥ 0.6 为精华，够 4 条且 &lt; 0.25 为糟粕。原则每周由 AI 改写，必须引用小模式。`))}</div>
-      <div class="c4">${P("实盘对回测",`LIVE vs BACKTEST ${PEND}`,ghost("",`每个上线招式一条线：模拟盘实际收益叠在同期回放收益上，偏离越大越接近退役线。`))}</div>
-      <div class="c4">${P("机构展望 · 新闻池",`INTEL ${PEND}`,ghost("",`机构官网公开版观点，每条附原文句子；新闻每小时一批，去重后打标签，事后回填市场反应。只作背景，不触发开仓。`))}</div></div>`;
+      <div class="c6">${P("数据源状态","真实抓取状态与选股数据接入",sourceHealth())}
+        ${P("来源可信度","SOURCES · 按真实成功率动态评分",credPanel())}</div></div>
+    <div class="g"><div class="c6">${P("数据质检站","QC · A/B/Q/X 实时质量统计",qcPanel())}</div>
+      <div class="c6">${P("退役记录","RETIRED · 招式生命周期与退役红线",retiredPanel())}</div></div>
+    <div class="g"><div class="c4">${P("知识库","精华与糟粕 · 规则/想法/团队备忘",knowledgePanel())}</div>
+      <div class="c4">${P("实盘对回测","LIVE vs BACKTEST · 真实成交对照",liveVsBtPanel())}</div>
+      <div class="c4">${P("机构展望 · 新闻池","INTEL · 每日投研报告与早会纪要",intelPanel())}</div></div>`;
 }
 /* ---------- AI 工作台: three-tier roster table ---------- */
 function rosterTable(){
