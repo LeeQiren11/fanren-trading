@@ -110,8 +110,10 @@ def cn_bars(symbol: str, period: str = "60m", client: PoliteClient | None = None
     else:
         raise ValueError("period must be '60m' or 'day'")
     bars = parse_sina_rows(_jsonp(body), symbol, period == "day")
+    # Sina has returned a bar dated after the real clock (CU0 60m labeled a future midnight).
+    bars = [b for b in bars if b.ts <= datetime.now(timezone.utc)]
     if not bars:
-        raise SourceError(f"{symbol}: 0 bars (not listed or wrong code)")
+        raise SourceError(f"{symbol}: 0 bars (not listed, wrong code, or only a future bar)")
     return bars
 
 

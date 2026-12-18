@@ -317,6 +317,33 @@ def test_funnel_shows_the_import_status():
     assert d["day"] == D1.isoformat() and d["ok"] and d["lines"]
 
 
+def test_period_tables_store_announcement_dates_without_per_symbol_calls():
+    s = Store()
+    tables = cn_tables()
+    tables["stock_zcfz_em"] = lambda date: [{
+        "股票代码": "600000", "公告日期": "2026-04-28", "资产-总资产": 1000.0, "负债-总负债": 400.0,
+        "股东权益合计": 600.0,
+    }] if date == "20260331" else []
+    tables["stock_lrb_em"] = lambda date: [{
+        "股票代码": "600000", "公告日期": "2026-04-28", "营业总收入": 200.0, "净利润": 30.0,
+    }] if date == "20260331" else []
+    tables["stock_xjll_em"] = lambda date: [{
+        "股票代码": "600000", "公告日期": "2026-04-28", "经营性现金流-现金流量净额": 45.0,
+    }] if date == "20260331" else []
+    tables["stock_balance_sheet_by_report_em"] = RuntimeError("per-symbol balance should not be called")
+    tables["stock_profit_sheet_by_report_em"] = RuntimeError("per-symbol income should not be called")
+    tables["stock_cash_flow_sheet_by_report_em"] = RuntimeError("per-symbol cashflow should not be called")
+    ak = FakeAK(**tables)
+    out = feeds.daily(s, "cn_a", D1, ak=ak, s=S(), sleep=lambda x: None, clock=Clock())
+    assert out["ok"], out["errors"]
+    assert not any(name.startswith("stock_balance_sheet") or name.startswith("stock_profit_sheet")
+                   or name.startswith("stock_cash_flow") for name, _kw in ak.calls)
+    fin = pit.financials(s, "cn_a", "600000", date(2026, 4, 29))
+    assert fin["revenue"][0].value == 200.0 and fin["revenue"][0].estimated is False
+    assert fin["total_assets"][0].value == 1000.0 and fin["cfo"][0].value == 45.0
+    assert any("东财按报告期合计" in ln for ln in out["lines"])
+
+
 def test_eastmoney_statement_miss_uses_sina_for_the_rest_of_the_queue():
     s = Store()
     tables = cn_tables()
