@@ -6,7 +6,9 @@ five-minute on-call window. Response bodies and webhook URLs are not stored.
 """
 import argparse
 import json
+import logging
 import os
+import sqlite3
 import time
 import urllib.parse
 import urllib.request
@@ -16,9 +18,12 @@ from . import __version__
 from .core.portfolio import active_halt
 from .store import Store
 
+LOG = logging.getLogger(__name__)
 USER_AGENT = f"fanren-alerts/{__version__}"
 
 SLA = timedelta(minutes=5)
+LOCK_ATTEMPTS = 3          # bounded retry for SQLITE_BUSY / SQLITE_LOCKED only
+LOCK_SLEEP = 0.25
 ESCALATE_AFTER = timedelta(minutes=2)
 PRIMARY_BACKOFF = (0, 30, 90, 210)
 
@@ -48,13 +53,42 @@ def sla_view(opened, confirmed, now):
     return {"elapsed_seconds": elapsed, "within_sla": False, "pending": pending, "breached": not pending}
 
 
-def _put_sla(store, ident, opened, confirmed, now):
+def _put_sla(store, ident, opened, confirmed, now, skip_same=False):
     view = sla_view(opened, confirmed, now)
     view.update(opened=opened if isinstance(opened, str) else opened.isoformat(),
                 confirmed=None if confirmed is None else (
                     confirmed if isinstance(confirmed, str) else confirmed.isoformat()))
-    store.put(f"alert_sla:{ident}", view)
+    key = f"alert_sla:{ident}"
+    if skip_same and store.get(key) == view:      # same value: no write at all
+        return view
+    store.put(key, view)
     return view
+
+
+def _lock_error(exc):
+    return isinstance(exc, sqlite3.OperationalError) and getattr(exc, "sqlite_errorcode", None) in (5, 6)
+
+
+def _retry_locked(work, what, attempts=LOCK_ATTEMPTS):
+    """Run one unit of writing inside its own transaction, retrying only SQLITE_BUSY/LOCKED.
+
+    Anything that is not a lock error is re-raised: a broken statement must stay visible.
+    Returns (True, value) on success and (False, None) once the budget is spent, so the
+    caller can leave the rest of this tick to the next 30s round instead of dying.
+    """
+    for attempt in range(1, attempts + 1):
+        try:
+            return True, work()
+        except sqlite3.OperationalError as exc:
+            if not _lock_error(exc):
+                raise
+            if attempt == attempts:
+                LOG.warning("%s: 锁等待超预算，放弃本轮写入 code=%s/%s（下一轮恢复）",
+                            what, getattr(exc, "sqlite_errorcode", "?"),
+                            getattr(exc, "sqlite_errorname", "?"))
+                return False, None
+            time.sleep(LOCK_SLEEP * attempt)
+    raise AssertionError("unreachable")
 
 
 def check(store, now):
@@ -109,22 +143,32 @@ def check(store, now):
     except Exception as e:      # noqa: BLE001
         issues["selection:feed"] = f"选股数据导入检查失败 {type(e).__name__}"
     breach = False
-    for ident, opened, delivered, resolved in store.db.execute(
-            "SELECT id, opened, delivered, resolved FROM alerts"):
+    # Read every row first and close the cursor: never write while a SELECT cursor is live.
+    open_alerts = store.db.execute(
+        "SELECT id, opened, delivered, resolved FROM alerts").fetchall()
+    for ident, opened, delivered, resolved in open_alerts:
         if resolved is not None:
             continue
-        view = _put_sla(store, ident, opened, delivered, now)
+        ok, view = _retry_locked(
+            lambda ident=ident, opened=opened, delivered=delivered:
+            _put_sla(store, ident, opened, delivered, now, skip_same=True), "alert_sla")
+        if not ok:
+            return                  # lock budget spent: this tick's remaining writes wait
         if delivered is None and view["breached"]:
             breach = True
     if breach:
         issues["alert_delivery"] = "关键告警超过五分钟未确认送达"
-    with store.tx() as db:
-        for key, reason in issues.items():
-            db.execute("INSERT OR IGNORE INTO alerts(kind,reason,opened) VALUES(?,?,?)",
-                       (key, reason, now.isoformat()))
-        for rowid, key in db.execute("SELECT id,kind FROM alerts WHERE resolved IS NULL").fetchall():
-            if key not in issues:
-                db.execute("UPDATE alerts SET resolved=? WHERE id=?", (now.isoformat(), rowid))
+
+    def flush():
+        with store.tx() as db:
+            for key, reason in issues.items():
+                db.execute("INSERT OR IGNORE INTO alerts(kind,reason,opened) VALUES(?,?,?)",
+                           (key, reason, now.isoformat()))
+            for rowid, key in db.execute("SELECT id,kind FROM alerts WHERE resolved IS NULL").fetchall():
+                if key not in issues:
+                    db.execute("UPDATE alerts SET resolved=? WHERE id=?", (now.isoformat(), rowid))
+
+    _retry_locked(flush, "alerts_flush")
 
 
 def _accepted(result, ident):
