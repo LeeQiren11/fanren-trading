@@ -47,6 +47,10 @@ PAPER = Path(__file__).resolve().parents[2] / "config" / "paper.toml"
 CHASE = Decimal("0.02")
 PERIODS = ("1h", "4h")
 DESK_TAG = "desk"
+# The 4h research gate needs 400 bars. Copper and IF fold about three hourly bars into
+# each 4h bar, so rebuilding from only the latest 800 hours stays under that gate even
+# after older hours have been stored. 2400 hours covers the gate with partial sessions.
+HOURS_FOR_4H = 2400
 
 
 def load_paper(path: Path = PAPER) -> dict:
@@ -247,7 +251,7 @@ class FuturesDesk:
             sym = self.series(p)
             bars = [F.IBar(sym, b.ts, b.open, b.high, b.low, b.close, b.volume, b.oi, b.trading_day) for b in bars]
             self.store.upsert_ibars(self.mid, bars, "1h", source, preserve=self.feed.router is not None)
-            hourly = self._bars(sym, "1h", 800)
+            hourly = self._bars(sym, "1h", HOURS_FOR_4H)
             four = F.cn_4h(hourly) if self.mid == "futures_cn" else F.comex_4h(hourly)
             self.store.upsert_ibars(self.mid, F.closed_only(four, now), "4h", "built")
             if self.mid == "futures_cn" and self.traded(p) is None:

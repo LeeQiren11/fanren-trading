@@ -317,6 +317,28 @@ def test_funnel_shows_the_import_status():
     assert d["day"] == D1.isoformat() and d["ok"] and d["lines"]
 
 
+def test_eastmoney_statement_miss_uses_sina_for_the_rest_of_the_queue():
+    s = Store()
+    tables = cn_tables()
+    tables["stock_lrb_em"] = lambda date: (
+        [{"股票代码": "600000", "公告日期": "2026-04-28"},
+         {"股票代码": "600519", "公告日期": "2026-04-28"}] if date in ("20251231", "20260331") else [])
+    tables["stock_balance_sheet_by_report_em"] = RuntimeError("push2 limited")
+    tables["stock_profit_sheet_by_report_em"] = RuntimeError("push2 limited")
+    tables["stock_cash_flow_sheet_by_report_em"] = RuntimeError("push2 limited")
+    tables["stock_financial_report_sina"] = [{
+        "报告日": "20260331", "公告日期": "20260428", "资产总计": 20.0,
+        "归属于母公司所有者的净利润": 2.0, "营业总收入": 10.0,
+    }]
+    ak = FakeAK(**tables)
+    out = feeds.daily(s, "cn_a", D1, ak=ak, s=S(statements_per_day=1), sleep=lambda x: None, clock=Clock())
+    em_calls = [c for c in ak.calls if c[0] in feeds.CN_SHEETS]
+    assert len(em_calls) == 3, em_calls
+    names = {r[0] for r in s.db.execute("SELECT DISTINCT symbol FROM sel_financials WHERE market='cn_a'")}
+    assert names == {"600000", "600519"}
+    assert any("财报导入 2 只" in ln for ln in out["lines"])
+
+
 def test_stuck_import_is_alerted():
     s = Store()
     old = (datetime.now().astimezone() - timedelta(hours=5)).isoformat()

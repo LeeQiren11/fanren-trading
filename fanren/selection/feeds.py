@@ -38,7 +38,9 @@ Known limitations (written down, not hidden):
   needed fields that were missing, so the first run on the server shows what to fix.
 
 Pace and budget: one call every ``pace_seconds``; the daily run stops queued work after ``minutes`` and
-carries the rest to the next day. Failures are recorded in ``selection:feed:{market}`` and raise an alert;
+carries the rest to the next day. A-share statements try Eastmoney first. After one miss, that run
+uses Sina for the rest and may go past ``statements_per_day`` until the minute budget is gone.
+Failures are recorded in ``selection:feed:{market}`` and raise an alert;
 a failed fetch never deletes or zeroes data.
 """
 from __future__ import annotations
@@ -605,9 +607,9 @@ def _enqueue(store, market: str, kind: str, items: Iterable[str]) -> int:
     return len(add)
 
 
-def _drain(store, market: str, kind: str, lib: Lib, limit: int, work: Callable[[str], None]) -> int:
+def _drain(store, market: str, kind: str, lib: Lib, limit: int | Callable[[], int], work: Callable[[str], None]) -> int:
     done = 0
-    while done < limit and lib.time_left():
+    while done < (limit() if callable(limit) else limit) and lib.time_left():
         q = _q(store, market)
         items = q.get(kind, [])
         if not items:
@@ -759,7 +761,8 @@ def cn_industry(store, lib: Lib, day: date, rep: Report, budget: int = 200, *, p
     rep.add(f"新浪行业板块 {len(sectors)} 个，分类变化 {changed} 只")
 
 
-def cn_statements(store, lib: Lib, symbol: str, rep: Report, *, prefer_sina: bool = False) -> None:
+def cn_statements(store, lib: Lib, symbol: str, rep: Report, *, prefer_sina: bool = False) -> str:
+    """Import one name. Returns ``em``, ``sina``, or ``""`` when nothing was stored."""
     if not prefer_sina:
         err_before = len(lib.errors)
         sheets = [lib(fn, symbol=em_code(symbol)) or [] for fn in CN_SHEETS]
@@ -767,18 +770,20 @@ def cn_statements(store, lib: Lib, symbol: str, rep: Report, *, prefer_sina: boo
         if rows:
             pit.add_financials(store, "cn_a", rows, "akshare:em_statements")
             _note_missing(rep, [r for r in rows if r.period_end == max(x.period_end for x in rows)])
-            return
+            return "em"
         if not lib.has("stock_financial_report_sina"):
-            return
+            return ""
         del lib.errors[err_before:len(lib.errors)]
     if not lib.has("stock_financial_report_sina"):
-        return
+        return ""
     sc = sina_code(symbol)
     sheets = [lib("stock_financial_report_sina", symbol=sc, indicator=ind) or [] for ind in CN_SHEETS_SINA]
     rows = cn_statement_rows_sina(sheets, symbol)
     if rows:
         pit.add_financials(store, "cn_a", rows, "akshare:sina_statements")
         _note_missing(rep, [r for r in rows if r.period_end == max(x.period_end for x in rows)])
+        return "sina"
+    return ""
 
 
 def _report_periods(day: date) -> list[date]:
@@ -873,8 +878,20 @@ def daily_cn(store, lib: Lib, day: date, prev_day: Optional[date], s: dict, rep:
         store.put("selection:feed:listings:cn_a", day.isoformat())
     added = _enqueue(store, "cn_a", "statements", cn_announcements(store, lib, day, prefer_sina=em_blocked))
     rep.add(f"新公告财报 {added} 只排队")
-    done = _drain(store, "cn_a", "statements", lib, int(s["statements_per_day"]),
-                  lambda c: cn_statements(store, lib, c, rep, prefer_sina=em_blocked))
+    # Eastmoney statement calls are slow or blocked from some servers. After the first miss,
+    # the rest of this run uses Sina only. A backlog larger than statements_per_day then
+    # continues until the minute budget, still one paced call at a time.
+    state = {"prefer": em_blocked, "cap": int(s["statements_per_day"])}
+
+    def one_statement(code: str) -> None:
+        got = cn_statements(store, lib, code, rep, prefer_sina=state["prefer"])
+        if got == "em":
+            return
+        state["prefer"] = True
+        if lib.has("stock_financial_report_sina"):
+            state["cap"] = max(state["cap"], len(_q(store, "cn_a").get("statements", [])))
+
+    done = _drain(store, "cn_a", "statements", lib, lambda: state["cap"], one_statement)
     rep.add(f"财报导入 {done} 只")
     since = day - timedelta(days=int(s["repair_days"]))
     _drain(store, "cn_a", "history", lib, 10 ** 6,
@@ -1163,6 +1180,7 @@ def backfill(store, market: str, lib: Lib, since: date, end: date, s: dict,
     get = http or (lambda url: http_get(url, s["identity"]))
     edgar = Lib(None, float(s["edgar_pace_seconds"]), lib.sleep, lib.clock, lib.deadline)
     n = 0
+    prefer_sina = False
     for sym in names:
         if sym in done:
             continue
@@ -1170,7 +1188,9 @@ def backfill(store, market: str, lib: Lib, since: date, end: date, s: dict,
             break
         _history(store, lib, market, sym, since, end)
         if market == "cn_a":
-            cn_statements(store, lib, sym, rep)
+            got = cn_statements(store, lib, sym, rep, prefer_sina=prefer_sina)
+            if got != "em":
+                prefer_sina = True
         elif market == "hk":
             hk_profile(store, lib, sym, end, rep)
             hk_statements(store, lib, sym, rep)
