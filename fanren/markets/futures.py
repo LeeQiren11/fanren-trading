@@ -9,6 +9,7 @@ Instrument.board carries the product code, e.g. Instrument("au2702", "futures_cn
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 
@@ -69,6 +70,72 @@ class _FuturesBase(MarketPlugin):
 @dataclass
 class FuturesCNPlugin(_FuturesBase):
     MARKET_ID = "futures_cn"
+
+    def _cn_day_bar_ends(self, trade_day: date, inst: Instrument) -> list[datetime]:
+        """Sina 60-minute bar close timestamps (UTC) for one China futures trading day.
+
+        Sina builds 60-minute bars by accumulating 60 trading minutes across continuous sessions
+        (starting from the previous evening's night session when active), closing any partial bar
+        at the end of the day session (15:00 Beijing).
+        """
+        if not self.is_trading_day(trade_day):
+            return []
+        sessions = self.sessions_for(inst)
+        night = [s for s in sessions if s.start > s.end]
+        day = sorted((s for s in sessions if s.start <= s.end), key=lambda s: s.start)
+        intervals: list[tuple[datetime, datetime]] = []
+        if night:
+            prev: Optional[date] = trade_day - timedelta(days=1)
+            while prev is not None and not self.is_trading_day(prev):
+                prev -= timedelta(days=1)
+                if (trade_day - prev).days > 10:
+                    prev = None
+            if prev is not None and self._night_ok(prev):
+                for s in night:
+                    a = datetime.combine(prev, s.start, tzinfo=self.tz)
+                    b = datetime.combine(prev + timedelta(days=1), s.end, tzinfo=self.tz)
+                    intervals.append((a, b))
+        for s in day:
+            a = datetime.combine(trade_day, s.start, tzinfo=self.tz)
+            b = datetime.combine(trade_day, s.end, tzinfo=self.tz)
+            intervals.append((a, b))
+        if not intervals:
+            return []
+        ends: list[datetime] = []
+        rem = 60
+        for a, b in intervals:
+            cur = a
+            while cur < b:
+                avail = int((b - cur).total_seconds() // 60)
+                if avail >= rem:
+                    cur = cur + timedelta(minutes=rem)
+                    ends.append(cur.astimezone(timezone.utc))
+                    rem = 60
+                else:
+                    rem -= avail
+                    cur = b
+        if rem < 60:
+            last_end = intervals[-1][1].astimezone(timezone.utc)
+            if not ends or ends[-1] != last_end:
+                ends.append(last_end)
+        return ends
+
+    def expected_bar_end(self, now: datetime, inst: Optional[Instrument] = None,
+                         lookback_h: int = 240) -> Optional[datetime]:
+        if inst is None:
+            return super().expected_bar_end(now, None, lookback_h)
+        now_utc = now.astimezone(timezone.utc)
+        local_today = now.astimezone(self.tz).date()
+        lookback_days = max(lookback_h // 24 + 5, 14)
+        best: Optional[datetime] = None
+        for delta in range(4, -lookback_days - 1, -1):
+            d_cand = local_today + timedelta(days=delta)
+            for end in self._cn_day_bar_ends(d_cand, inst):
+                if end <= now_utc and (best is None or end > best):
+                    best = end
+            if best is not None and (local_today - d_cand).days >= 2:
+                break
+        return best
 
 
 @dataclass

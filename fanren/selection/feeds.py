@@ -61,6 +61,7 @@ DEFAULTS = {"at": "16:40", "minutes": 40, "pace_seconds": 1.2, "statements_per_d
             "repair_days": 30}
 INDEX = {"cn_a": ("index_zh_daily_em", "sh000300"), "hk": ("index_hk_daily_sina", "HSCI"),
          "us": ("index_us_daily_sina", ".INX")}
+INDEX_FALLBACK = {"cn_a": ("index_zh_daily_sina", "sh000300")}
 EDGAR_FACTS = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
 EDGAR_TICKERS = "https://www.sec.gov/files/company_tickers.json"
 FAR_PAST = date(1990, 1, 1)
@@ -172,6 +173,9 @@ class Lib:
 
     def time_left(self) -> bool:
         return self.deadline is None or self.clock() < self.deadline
+
+    def has(self, fn: str) -> bool:
+        return getattr(self.ak, fn, None) is not None
 
     def __call__(self, fn: str, **kw) -> Optional[list[dict]]:
         f = getattr(self.ak, fn, None)
@@ -297,6 +301,11 @@ def em_code(code: str) -> str:
     return {"sse": "SH", "szse": "SZ", "bse": "BJ"}[b[1]] + code if b else code
 
 
+def sina_code(code: str) -> str:
+    b = cn_board(code)
+    return {"sse": "sh", "szse": "sz", "bse": "bj"}[b[1]] + code if b else code
+
+
 def _limits(prev: Optional[float], close: float, pct: float) -> tuple[bool, bool]:
     if not prev:
         return False, False
@@ -338,6 +347,48 @@ def parse_spot(rows: list[dict], width: int, volume_in_lots: bool) -> list[Snap]
     return out
 
 
+def parse_spot_tx(rows: list[dict]) -> tuple[list[Snap], set[str], set[str], set[str], set[str]]:
+    """Parse AKShare Tencent A-share spot (stock_zh_a_spot_tx).
+    Units: volume in lots (x100 shares), turnover in 万元 (x1e4), zsz in 亿元 (x1e8).
+    Returns (snaps, star_st, st, suspended, delisting)."""
+    snaps: list[Snap] = []
+    star_st: set[str] = set()
+    st_set: set[str] = set()
+    suspended: set[str] = set()
+    delisting: set[str] = set()
+    for r in rows:
+        raw_code = str(r.get("code") or "").strip().lower()
+        for pre in ("sh", "sz", "bj"):
+            if raw_code.startswith(pre):
+                raw_code = raw_code[len(pre):]
+                break
+        code = _code(raw_code, 6)
+        if not code or cn_board(code) is None:
+            continue
+        name = str(r.get("name") or "").strip()
+        up_name = name.upper()
+        if up_name.startswith("*ST"):
+            star_st.add(code)
+        elif "ST" in up_name:
+            st_set.add(code)
+        if name.startswith("退"):
+            delisting.add(code)
+        state = str(r.get("state") or "").strip().upper()
+        vol = _num(r.get("volume"))
+        if state == "S" or (vol is not None and vol == 0):
+            suspended.add(code)
+        close = _num(r.get("zxj"))
+        turnover = _num(r.get("turnover"))
+        if not close or close <= 0 or not vol or vol <= 0 or turnover is None:
+            continue
+        zd = _num(r.get("zd"))
+        prev = round(close - zd, 4) if zd is not None and close - zd > 0 else None
+        mcap_yi = _num(r.get("zsz"))
+        mcap = mcap_yi * 100_000_000.0 if mcap_yi and mcap_yi > 0 else None
+        snaps.append(Snap(code, name, close, prev, close, close, int(round(vol * 100)), turnover * 10_000.0, mcap))
+    return snaps, star_st, st_set, suspended, delisting
+
+
 def write_snapshot(store, market: str, day: date, snaps: list[Snap], source: str, *, prev_day: Optional[date],
                    shares: Optional[dict] = None, limit_pct: Optional[Callable[[Snap], Optional[float]]] = None,
                    keep: Optional[Callable[[Snap], bool]] = None) -> tuple[int, list[str]]:
@@ -364,9 +415,11 @@ def write_snapshot(store, market: str, day: date, snaps: list[Snap], source: str
 
 
 def history_rows(lib: Lib, fn: str, symbol: str, code: str, since: date, end: date, *, lots: bool,
-                 shares: Optional[float]) -> Optional[list[pit.PriceRow]]:
+                 shares: Optional[float], use_period: bool = True) -> Optional[list[pit.PriceRow]]:
     """Raw daily rows with the back-adjusted factor (hfq close / raw close)."""
-    kw = {"symbol": code, "period": "daily", "start_date": since.strftime("%Y%m%d"), "end_date": end.strftime("%Y%m%d")}
+    kw = {"symbol": code, "start_date": since.strftime("%Y%m%d"), "end_date": end.strftime("%Y%m%d")}
+    if use_period:
+        kw["period"] = "daily"
     raw = lib(fn, adjust="", **kw)
     if not raw:
         return None
@@ -456,6 +509,49 @@ def cn_statement_rows(sheets: list[list[dict]], symbol: str) -> list[pit.FinRow]
                 continue
             ann = _date(r.get("NOTICE_DATE"))
             for col, (fld, flow) in CN_FIN.items():
+                v = _num(r.get(col))
+                key = (pe, months if flow else 0, fld)
+                if v is None or key in out:
+                    continue
+                out[key] = pit.FinRow(symbol, pe, key[1], fld, v, ann)
+    return sorted(out.values(), key=lambda x: (x.period_end, x.field))
+
+
+# Sina A-share statements (stock_financial_report_sina, preserving 报告日 & 公告日期).
+CN_FIN_SINA = {
+    "营业总收入": ("revenue", True), "营业收入": ("revenue", True),
+    "营业成本": ("cost_of_revenue", True), "营业利润": ("ebit", True),
+    "归属于母公司所有者的净利润": ("net_income", True), "净利润": ("net_income", True),
+    "销售费用": ("sga", True), "管理费用": ("sga_admin", True),
+    "利息费用": ("interest_expense", True), "利息支出": ("interest_expense", True),
+    "经营活动产生的现金流量净额": ("cfo", True),
+    "购建固定资产、无形资产和其他长期资产所支付的现金": ("capex", True),
+    "分配股利、利润或偿付利息所支付的现金": ("dividends_paid", True),
+    "吸收投资收到的现金": ("issuance", True),
+    "资产总计": ("total_assets", False), "流动资产合计": ("current_assets", False),
+    "流动负债合计": ("current_liabilities", False), "负债合计": ("total_liabilities", False),
+    "未分配利润": ("retained_earnings", False),
+    "归属于母公司股东权益合计": ("equity", False), "所有者权益(或股东权益)合计": ("equity", False),
+    "应收账款": ("receivables", False), "应收票据及应收账款": ("receivables", False),
+    "固定资产及清理合计": ("ppe", False), "固定资产净额": ("ppe", False), "固定资产": ("ppe", False),
+    "货币资金": ("cash", False), "长期借款": ("long_term_debt", False),
+    "交易性金融资产": ("securities", False),
+}
+CN_SHEETS_SINA = ("资产负债表", "利润表", "现金流量表")
+
+
+def cn_statement_rows_sina(sheets: list[list[dict]], symbol: str) -> list[pit.FinRow]:
+    out: dict[tuple, pit.FinRow] = {}
+    for rows in sheets:
+        for r in rows:
+            pe = _date(r.get("报告日"))
+            if pe is None:
+                continue
+            months = _months(pe, 12)
+            if months is None:
+                continue
+            ann = _date(r.get("公告日期"))
+            for col, (fld, flow) in CN_FIN_SINA.items():
                 v = _num(r.get(col))
                 key = (pe, months if flow else 0, fld)
                 if v is None or key in out:
@@ -555,9 +651,24 @@ def _note_missing(rep: Report, rows: list[pit.FinRow]) -> None:
 
 # ---- index -------------------------------------------------------------------------------------------
 
-def load_index(store, market: str, lib: Lib, s: dict, code: str) -> int:
+def load_index(store, market: str, lib: Lib, s: dict, code: str, *, prefer_fallback: bool = False) -> int:
     fn, sym = s["index"][market]
-    rows = lib(fn, symbol=sym)
+    fb = INDEX_FALLBACK.get(market)
+    rows = None
+    used_fn = fn
+    if prefer_fallback and fb and lib.has(fb[0]):
+        used_fn = fb[0]
+        rows = lib(fb[0], symbol=fb[1])
+    if not rows:
+        err_before = len(lib.errors)
+        used_fn = fn
+        rows = lib(fn, symbol=sym)
+        if not rows and fb and lib.has(fb[0]):
+            fb_rows = lib(fb[0], symbol=fb[1])
+            if fb_rows:
+                del lib.errors[err_before:len(lib.errors)]
+                rows = fb_rows
+                used_fn = fb[0]
     if not rows:
         return 0
     pts = []
@@ -565,7 +676,7 @@ def load_index(store, market: str, lib: Lib, s: dict, code: str) -> int:
         d, c = _date(_pick(r, ("date", "日期"))), _num(_pick(r, ("close", "收盘", "收盘价")))
         if d and c and c > 0:
             pts.append((d, c))
-    return pit.add_index(store, market, code, pts, f"akshare:{fn}") if pts else 0
+    return pit.add_index(store, market, code, pts, f"akshare:{used_fn}") if pts else 0
 
 
 # ---- A shares ----------------------------------------------------------------------------------------
@@ -611,24 +722,62 @@ def cn_listings(store, lib: Lib, rep: Report) -> None:
     rep.add(f"上市/退市名单 {n} 条")
 
 
-def cn_industry(store, lib: Lib, day: date, rep: Report, budget: int = 200) -> None:
-    boards = [str(r.get("板块名称")) for r in lib("stock_board_industry_name_em") or [] if r.get("板块名称")]
+def cn_industry(store, lib: Lib, day: date, rep: Report, budget: int = 200, *, prefer_sina: bool = False) -> None:
     changed = 0
-    for b in boards[:budget]:
+    if not prefer_sina:
+        err_before = len(lib.errors)
+        boards = [str(r.get("板块名称")) for r in lib("stock_board_industry_name_em") or [] if r.get("板块名称")]
+        if boards:
+            for b in boards[:budget]:
+                if not lib.time_left():
+                    break
+                for r in lib("stock_board_industry_cons_em", symbol=b) or []:
+                    code = _code(r.get("代码"), 6)
+                    if cn_board(code) and set_industry(store, "cn_a", code, b, day, "em_board", "akshare:stock_board_industry_cons_em"):
+                        changed += 1
+            rep.add(f"行业板块 {len(boards)} 个，分类变化 {changed} 只")
+            return
+        if not lib.has("stock_sector_spot"):
+            rep.add("行业板块 0 个，分类变化 0 只")
+            return
+        del lib.errors[err_before:len(lib.errors)]
+    if not lib.has("stock_sector_spot") or not lib.has("stock_sector_detail"):
+        rep.add("行业板块 0 个，分类变化 0 只")
+        return
+    sectors = [
+        (str(r.get("label")), str(r.get("板块")))
+        for r in lib("stock_sector_spot", indicator="行业") or []
+        if r.get("label") and r.get("板块")
+    ]
+    for label, bname in sectors[:budget]:
         if not lib.time_left():
             break
-        for r in lib("stock_board_industry_cons_em", symbol=b) or []:
-            code = _code(r.get("代码"), 6)
-            if cn_board(code) and set_industry(store, "cn_a", code, b, day, "em_board", "akshare:stock_board_industry_cons_em"):
+        for r in lib("stock_sector_detail", sector=label) or []:
+            code = _code(r.get("code") or r.get("代码"), 6)
+            if cn_board(code) and set_industry(store, "cn_a", code, bname, day, "sina_sector", "akshare:stock_sector_detail"):
                 changed += 1
-    rep.add(f"行业板块 {len(boards)} 个，分类变化 {changed} 只")
+    rep.add(f"新浪行业板块 {len(sectors)} 个，分类变化 {changed} 只")
 
 
-def cn_statements(store, lib: Lib, symbol: str, rep: Report) -> None:
-    sheets = [lib(fn, symbol=em_code(symbol)) or [] for fn in CN_SHEETS]
-    rows = cn_statement_rows(sheets, symbol)
+def cn_statements(store, lib: Lib, symbol: str, rep: Report, *, prefer_sina: bool = False) -> None:
+    if not prefer_sina:
+        err_before = len(lib.errors)
+        sheets = [lib(fn, symbol=em_code(symbol)) or [] for fn in CN_SHEETS]
+        rows = cn_statement_rows(sheets, symbol)
+        if rows:
+            pit.add_financials(store, "cn_a", rows, "akshare:em_statements")
+            _note_missing(rep, [r for r in rows if r.period_end == max(x.period_end for x in rows)])
+            return
+        if not lib.has("stock_financial_report_sina"):
+            return
+        del lib.errors[err_before:len(lib.errors)]
+    if not lib.has("stock_financial_report_sina"):
+        return
+    sc = sina_code(symbol)
+    sheets = [lib("stock_financial_report_sina", symbol=sc, indicator=ind) or [] for ind in CN_SHEETS_SINA]
+    rows = cn_statement_rows_sina(sheets, symbol)
     if rows:
-        pit.add_financials(store, "cn_a", rows, "akshare:em_statements")
+        pit.add_financials(store, "cn_a", rows, "akshare:sina_statements")
         _note_missing(rep, [r for r in rows if r.period_end == max(x.period_end for x in rows)])
 
 
@@ -637,55 +786,101 @@ def _report_periods(day: date) -> list[date]:
     return [p for p in ends if p < day][-2:]
 
 
-def cn_announcements(store, lib: Lib, day: date) -> list[str]:
+def cn_announcements(store, lib: Lib, day: date, *, prefer_sina: bool = False) -> list[str]:
     """Names that published a statement for one of the last two periods that we do not hold yet."""
     new = []
-    for p in _report_periods(day):
-        for r in lib("stock_lrb_em", date=p.strftime("%Y%m%d")) or []:
-            code = _code(r.get("股票代码"), 6)
-            if not cn_board(code) or not _date(r.get("公告日期")):
-                continue
-            have = store.db.execute("SELECT 1 FROM sel_financials WHERE market='cn_a' AND symbol=? AND period_end=? LIMIT 1",
-                                    (code, p.isoformat())).fetchone()
-            if not have:
-                new.append(code)
+    if not prefer_sina:
+        err_before = len(lib.errors)
+        for p in _report_periods(day):
+            for r in lib("stock_lrb_em", date=p.strftime("%Y%m%d")) or []:
+                code = _code(r.get("股票代码"), 6)
+                if not cn_board(code) or not _date(r.get("公告日期")):
+                    continue
+                have = store.db.execute("SELECT 1 FROM sel_financials WHERE market='cn_a' AND symbol=? AND period_end=? LIMIT 1",
+                                        (code, p.isoformat())).fetchone()
+                if not have:
+                    new.append(code)
+        if new or not lib.has("stock_financial_report_sina"):
+            return new
+        del lib.errors[err_before:len(lib.errors)]
+    latest_p = _report_periods(day)[-1].isoformat()
+    last_day = _market_last_day(store, "cn_a", day + timedelta(days=1))
+    if last_day:
+        rows = store.db.execute(
+            "SELECT p.symbol FROM sel_prices p "
+            "WHERE p.market='cn_a' AND p.day=? "
+            "AND NOT EXISTS (SELECT 1 FROM sel_financials f WHERE f.market='cn_a' AND f.symbol=p.symbol AND f.period_end=?) "
+            "ORDER BY COALESCE(CAST(p.close AS REAL)*CAST(p.shares AS REAL), 0) DESC",
+            (last_day.isoformat(), latest_p),
+        ).fetchall()
+        return [r[0] for r in rows]
     return new
 
 
 def daily_cn(store, lib: Lib, day: date, prev_day: Optional[date], s: dict, rep: Report) -> None:
+    em_blocked = False
+    err_before = len(lib.errors)
     spot = lib("stock_zh_a_spot_em")
-    if not spot:
+    tx_meta = None
+    spot_source = "akshare:stock_zh_a_spot_em"
+    if spot:
+        snaps = parse_spot(spot, 6, volume_in_lots=True)
+    elif lib.has("stock_zh_a_spot_tx"):
+        spot_tx = lib("stock_zh_a_spot_tx")
+        if spot_tx:
+            del lib.errors[err_before:len(lib.errors)]
+            snaps, star_st, st_set, stop_tx, tidy_tx = parse_spot_tx(spot_tx)
+            tx_meta = (star_st, st_set, stop_tx, tidy_tx)
+            em_blocked = True
+            spot_source = "akshare:stock_zh_a_spot_tx"
+            rep.add("东方财富快照受限，已自动切换腾讯/新浪免费源")
+        else:
+            rep.add("A 股快照取不到，今天不导入")
+            return
+    else:
         rep.add("A 股快照取不到，今天不导入")
         return
-    snaps = parse_spot(spot, 6, volume_in_lots=True)
-    n, stale = write_snapshot(store, "cn_a", day, snaps, "akshare:stock_zh_a_spot_em", prev_day=prev_day,
+
+    n, stale = write_snapshot(store, "cn_a", day, snaps, spot_source, prev_day=prev_day,
                               limit_pct=_cn_limit, keep=lambda x: cn_board(x.symbol) is not None)
     rep.add(f"A 股收盘快照 {n} 只")
-    st = [(_code(r.get("代码"), 6), str(r.get("名称") or "")) for r in lib("stock_zh_a_st_em") or []]
-    o1, c1 = set_members(store, "sel_status", "cn_a", "star_st", {c for c, nm in st if nm.upper().startswith("*ST")}, day,
-                         "akshare:stock_zh_a_st_em")
-    o2, c2 = set_members(store, "sel_status", "cn_a", "st", {c for c, nm in st if not nm.upper().startswith("*ST")}, day,
-                         "akshare:stock_zh_a_st_em")
-    stop = {_code(r.get("代码"), 6) for r in lib("stock_zh_a_stop_em") or []}
-    o3, c3 = set_members(store, "sel_status", "cn_a", "suspended", stop, day, "akshare:stock_zh_a_stop_em")
-    tidy = {x.symbol for x in snaps if x.name.startswith("退")}     # 退市整理期
-    set_members(store, "sel_status", "cn_a", "delisting", tidy, day, "akshare:stock_zh_a_spot_em")
-    rep.add(f"ST 名单 {len(st)} 只（新增 {o1 + o2}，摘帽 {c1 + c2}），停牌 {len(stop)} 只（新停 {o3}，复牌 {c3}）")
+
+    if tx_meta is not None:
+        star_st, st_set, stop, tidy = tx_meta
+        o1, c1 = set_members(store, "sel_status", "cn_a", "star_st", star_st, day, spot_source)
+        o2, c2 = set_members(store, "sel_status", "cn_a", "st", st_set, day, spot_source)
+        o3, c3 = set_members(store, "sel_status", "cn_a", "suspended", stop, day, spot_source)
+        set_members(store, "sel_status", "cn_a", "delisting", tidy, day, spot_source)
+        rep.add(f"ST 名单 {len(star_st) + len(st_set)} 只（新增 {o1 + o2}，摘帽 {c1 + c2}），停牌 {len(stop)} 只（新停 {o3}，复牌 {c3}）")
+    else:
+        st = [(_code(r.get("代码"), 6), str(r.get("名称") or "")) for r in lib("stock_zh_a_st_em") or []]
+        o1, c1 = set_members(store, "sel_status", "cn_a", "star_st", {c for c, nm in st if nm.upper().startswith("*ST")}, day,
+                             "akshare:stock_zh_a_st_em")
+        o2, c2 = set_members(store, "sel_status", "cn_a", "st", {c for c, nm in st if not nm.upper().startswith("*ST")}, day,
+                             "akshare:stock_zh_a_st_em")
+        stop = {_code(r.get("代码"), 6) for r in lib("stock_zh_a_stop_em") or []}
+        o3, c3 = set_members(store, "sel_status", "cn_a", "suspended", stop, day, "akshare:stock_zh_a_stop_em")
+        tidy = {x.symbol for x in snaps if x.name.startswith("退")}     # 退市整理期
+        set_members(store, "sel_status", "cn_a", "delisting", tidy, day, spot_source)
+        rep.add(f"ST 名单 {len(st)} 只（新增 {o1 + o2}，摘帽 {c1 + c2}），停牌 {len(stop)} 只（新停 {o3}，复牌 {c3}）")
+
     if stale:
         rep.add(f"漏了交易日 {prev_day}：{len(stale)} 只的复权因子等补历史行情后再算")
         _enqueue(store, "cn_a", "history", stale)
-    load_index(store, "cn_a", lib, s, str(config.load()["markets"]["cn_a"].get("index", "000300")))
+    load_index(store, "cn_a", lib, s, str(config.load()["markets"]["cn_a"].get("index", "000300")), prefer_fallback=em_blocked)
     if _due(store, "selection:feed:listings:cn_a", day, 7) or not pit.listed_on(store, "cn_a", day):
         cn_listings(store, lib, rep)
         store.put("selection:feed:listings:cn_a", day.isoformat())
-    added = _enqueue(store, "cn_a", "statements", cn_announcements(store, lib, day))
+    added = _enqueue(store, "cn_a", "statements", cn_announcements(store, lib, day, prefer_sina=em_blocked))
     rep.add(f"新公告财报 {added} 只排队")
-    done = _drain(store, "cn_a", "statements", lib, int(s["statements_per_day"]), lambda c: cn_statements(store, lib, c, rep))
+    done = _drain(store, "cn_a", "statements", lib, int(s["statements_per_day"]),
+                  lambda c: cn_statements(store, lib, c, rep, prefer_sina=em_blocked))
     rep.add(f"财报导入 {done} 只")
     since = day - timedelta(days=int(s["repair_days"]))
-    _drain(store, "cn_a", "history", lib, 10 ** 6, lambda c: _history(store, lib, "cn_a", c, since, day))
+    _drain(store, "cn_a", "history", lib, 10 ** 6,
+           lambda c: _history(store, lib, "cn_a", c, since, day, prefer_fallback=em_blocked))
     if _due(store, "selection:feed:industry:cn_a", day, 7) and lib.time_left():
-        cn_industry(store, lib, day, rep)
+        cn_industry(store, lib, day, rep, prefer_sina=em_blocked)
         store.put("selection:feed:industry:cn_a", day.isoformat())
 
 
@@ -896,7 +1091,7 @@ def us_edgar(store, edgar: Lib, get, symbol: str, day: date, rep: Report) -> Non
 HIST = {"cn_a": ("stock_zh_a_hist_em", True), "hk": ("stock_hk_hist_em", False), "us": ("stock_us_hist_em", False)}
 
 
-def _history(store, lib: Lib, market: str, symbol: str, since: date, end: date) -> int:
+def _history(store, lib: Lib, market: str, symbol: str, since: date, end: date, *, prefer_fallback: bool = False) -> int:
     fn, lots = HIST[market]
     code = symbol
     if market == "us":
@@ -904,10 +1099,33 @@ def _history(store, lib: Lib, market: str, symbol: str, since: date, end: date) 
         if not code:
             return 0
     last = _last_row(store, market, symbol, end + timedelta(days=1))
-    rows = history_rows(lib, fn, symbol, code, since, end, lots=lots, shares=last.shares if last else None)
+    shares = last.shares if last else None
+    rows = None
+    used_fn = fn
+    candidates: list[tuple[str, str, bool, bool]] = []
+    if market == "cn_a":
+        sc = sina_code(symbol)
+        if not prefer_fallback and lib.has(fn):
+            candidates.append((fn, code, lots, True))
+        if lib.has("stock_zh_a_hist_tx"):
+            candidates.append(("stock_zh_a_hist_tx", sc, False, False))
+        if lib.has("stock_zh_a_hist_sina"):
+            candidates.append(("stock_zh_a_hist_sina", sc, False, True))
+        if not candidates:
+            candidates.append((fn, code, lots, True))
+    else:
+        candidates.append((fn, code, lots, True))
+    for cand_fn, cand_code, cand_lots, use_period in candidates:
+        err_before = len(lib.errors)
+        rows = history_rows(lib, cand_fn, symbol, cand_code, since, end, lots=cand_lots, shares=shares, use_period=use_period)
+        if rows:
+            used_fn = cand_fn
+            break
+        if len(candidates) > 1 and cand_fn != candidates[-1][0]:
+            del lib.errors[err_before:len(lib.errors)]
     if not rows:
         return 0
-    n = pit.add_prices(store, market, rows, f"akshare:{fn}")
+    n = pit.add_prices(store, market, rows, f"akshare:{used_fn}")
     lst = pit.listing(store, market, symbol)
     if lst:
         first = rows[0].day if rows[0].day.isoformat() < lst["listed"] else lst["listed"]
@@ -915,7 +1133,7 @@ def _history(store, lib: Lib, market: str, symbol: str, since: date, end: date) 
         if lst["delisted"] and dprice is None:
             dprice = rows[-1].close     # last tradable price (方案第 10 节第 2 条)
         if first != lst["listed"] or dprice != lst["delist_price"]:
-            pit.add_listing(store, market, symbol, first, lst["currency"], f"akshare:{fn}", name=lst["name"],
+            pit.add_listing(store, market, symbol, first, lst["currency"], f"akshare:{used_fn}", name=lst["name"],
                             exchange=lst["exchange"], board=lst["board"], kind=lst["kind"], delisted=lst["delisted"],
                             delist_price=dprice, lot_size=lst["lot_size"], group_id=lst["group_id"])
     return n

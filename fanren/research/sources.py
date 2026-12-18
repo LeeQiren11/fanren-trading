@@ -153,7 +153,11 @@ def _day(x) -> Optional[date]:
 def akshare_daily(store, market, symbol, cfg, today, ak=None) -> int:
     ak = ak or __import__("akshare")
     start, end = (today - timedelta(days=200)).strftime("%Y%m%d"), today.strftime("%Y%m%d")
-    fn = "stock_zh_a_hist" if market == "cn_a" else "stock_hk_hist"
+    base_fn = "stock_zh_a_hist" if market == "cn_a" else "stock_hk_hist"
+    fn = base_fn if hasattr(ak, base_fn) else (f"{base_fn}_em" if hasattr(ak, f"{base_fn}_em") else None)
+    if fn is None:
+        record(store, "akshare", cfg["licence"], market, symbol, "daily", base_fn, False, detail="missing_api")
+        return 0
     df = getattr(ak, fn)(symbol=symbol, period="daily", start_date=start, end_date=end, adjust="")
     rows = [(_day(r["日期"]), r["开盘"], r["最高"], r["最低"], r["收盘"], r["成交量"]) for r in df.to_dict("records")]
     n = _save_daily(store, market, symbol, rows, "akshare")
@@ -165,7 +169,12 @@ def akshare_financials(store, market, symbol, cfg, today, ak=None) -> int:
     if market != "cn_a":
         return 0
     ak = ak or __import__("akshare")
-    df = ak.stock_financial_abstract_ths(symbol=symbol, indicator="按报告期")
+    fn = getattr(ak, "stock_financial_abstract_ths", None)
+    if fn is None:
+        record(store, "akshare", cfg["licence"], market, symbol, "financials",
+               f"stock_financial_abstract_ths({symbol})", False, detail="missing_api")
+        return 0
+    df = fn(symbol=symbol, indicator="按报告期")
     recs = df.to_dict("records")
     if not recs:
         record(store, "akshare", cfg["licence"], market, symbol, "financials", f"stock_financial_abstract_ths({symbol})", False)

@@ -99,3 +99,38 @@ def test_a_seat_lights_only_from_its_own_calls():
     assert ai_view.risk_reasons(s, NOW) == [{"reason": "超过 0.4%", "n": 1}]
     p = ai_view.pulse(s, NOW)
     assert len(p) == 24 and sum(h["ai"] for h in p) == 4 and sum(h["decisions"] for h in p) == 2
+
+
+def test_learning_evolution_empty_store_has_zero_fabricated_rows():
+    ai = ai_view.build(Store(), NOW)
+    L = ai["learning"]
+    assert L["source_credibility"] == []
+    assert L["qc"]["markets"] == [] and L["qc"]["quarantine"] == []
+    assert L["retired"]["items"] == [] and L["retired"]["active_count"] == 0
+    assert len(L["retired"]["rules"]) == 5
+    assert L["knowledge"]["world_rules_count"] == 0 and L["knowledge"]["ideas_count"] == 0
+    assert L["live_vs_backtest"] == []
+    assert L["intel"]["reports"] == [] and L["intel"]["meetings"] == []
+
+
+def test_learning_evolution_reads_real_demo_data_and_page_has_no_pending_learn_panels():
+    from pathlib import Path
+    snap = snapshot.build(demo_store(date(2026, 12, 9)), NOW)
+    L = snap["ai"]["learning"]
+    assert len(L["intel"]["reports"]) >= 1
+    assert len(L["live_vs_backtest"]) >= 1
+    assert L["retired"]["active_count"] >= 1
+    html = Path("fanren/desk/page.html").read_text(encoding="utf-8")
+    learn_block = html[html.index("function learnTab()"):html.index("function rosterTable()")]
+    assert "PEND" not in learn_block and "待定 · 等你决定" not in learn_block
+
+
+def test_tab_status_lights_map_open_running_green_and_closed_paused_fault_red():
+    from pathlib import Path
+    html = Path("fanren/desk/page.html").read_text(encoding="utf-8")
+    assert ".dot.ok,.dot.open,.dot.run{background:var(--up)" in html
+    assert ".dot.bad,.dot.closed,.dot.paused,.dot.fault{background:var(--down)" in html
+    assert 'return d.open?{cls:"open",label:"开市"}:{cls:"closed",label:"休市"};' in html
+    assert 'if(hasFault)return {cls:"fault",label:"故障"};' in html
+    assert 'if(hasPause)return {cls:"paused",label:"暂停"};' in html
+    assert 'return sysUp?{cls:"ok",label:"运行"}:{cls:"paused",label:"暂停"};' in html

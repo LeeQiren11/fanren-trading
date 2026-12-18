@@ -288,9 +288,11 @@ def test_backfill_is_resumable_and_sets_factor_listing_and_delisting_price():
     assert pit.listing(s, "cn_a", "600087")["delist_price"] == "5.5"
 
 
-def test_runner_starts_the_import_before_the_filters_and_skips_a_day_without_prices(tmp_path):
+def test_runner_starts_the_import_before_the_filters_and_skips_a_day_without_prices(tmp_path, monkeypatch):
     from fanren.core.scheduler import tick
     from fanren.run import Runner
+    disabled = {**S(), "akshare": False, "edgar": False}
+    monkeypatch.setattr(feeds, "settings", lambda *a, **k: disabled)
     r = Runner(Store(tmp_path / "x.sqlite"), tmp_path)
     js = [j for j in r.jobs() if j.name.endswith(".selection_data")]
     assert sorted(j.name for j in js) == ["cn_a.selection_data", "hk.selection_data", "us.selection_data"]
@@ -322,3 +324,45 @@ def test_stuck_import_is_alerted():
     assert "还没结束" in feeds.status_issue(s, "us", D1)
     s.put("selection:feed:us", {"day": "2026-05-20", "ok": True})
     assert "超过 4 天" in feeds.status_issue(s, "us", D1)
+
+
+def test_cn_a_falls_back_to_tencent_and_sina_when_eastmoney_rate_limited():
+    """When Eastmoney push2 fails on HK server, daily_cn seamlessly switches to Tencent + Sina free sources."""
+    s = Store()
+    ak = FakeAK(
+        stock_zh_a_spot_em=RuntimeError("RemoteDisconnected: push2 rate limited"),
+        stock_zh_a_spot_tx=[
+            {"code": "sh600519", "name": "贵州茅台", "zxj": "1500.0", "zd": "15.0", "volume": "30000", "turnover": "450000", "zsz": "18800.0", "state": ""},
+            {"code": "sz000001", "name": "*ST测试", "zxj": "5.0", "zd": "-0.1", "volume": "1000", "turnover": "500", "zsz": "50.0", "state": ""},
+            {"code": "sh603213", "name": "停牌股", "zxj": "14.0", "zd": "0.0", "volume": "0.0", "turnover": "0.0", "zsz": "30.0", "state": "S"},
+        ],
+        index_zh_daily_sina=[{"date": "2026-12-18", "close": 3990.696}],
+        stock_info_sh_name_code=[{"证券代码": "600519", "证券简称": "贵州茅台", "上市日期": "2001-08-27"}],
+        stock_info_sz_name_code=[{"A股代码": "000001", "A股简称": "*ST测试", "A股上市日期": "1991-04-03"}],
+        stock_info_bj_name_code=[],
+        stock_info_sh_delist=[],
+        stock_info_sz_delist=[],
+        stock_sector_spot=[{"label": "hangye_ZC15", "板块": "酿酒行业"}],
+        stock_sector_detail=[{"code": "600519", "name": "贵州茅台"}],
+        stock_financial_report_sina=[{
+            "报告日": "20260930", "公告日期": "20261031",
+            "营业总收入": 133e9, "营业成本": 13e9, "营业利润": 88e9,
+            "归属于母公司所有者的净利润": 64e9, "经营活动产生的现金流量净额": 84e9,
+            "资产总计": 318e9, "流动资产合计": 269e9, "流动负债合计": 37e9,
+            "负债合计": 38e9, "归属于母公司股东权益合计": 271e9,
+        }],
+        stock_zh_a_hist_tx=[{"date": "2026-12-18", "open": 1490.0, "high": 1520.0, "low": 1485.0, "close": 1500.0, "volume": 3000000.0, "amount": 4.5e9}],
+    )
+    out = feeds.daily(s, "cn_a", date(2026, 12, 18), ak=ak, s=S(statements_per_day=10), sleep=lambda x: None, clock=Clock())
+    assert out["ok"] and out["error_count"] == 0
+    assert any("腾讯/新浪" in ln for ln in out["lines"])
+    p = pit.price_on(s, "cn_a", "600519", date(2026, 12, 18))
+    assert p is not None and p.close == 1500.0 and p.volume == 3_000_000 and p.amount == 4_500_000_000.0
+    assert pit.status_on(s, "cn_a", "000001", date(2026, 12, 18)) == {"star_st"}
+    assert pit.status_on(s, "cn_a", "603213", date(2026, 12, 18)) == {"suspended"}
+    assert pit.industry_on(s, "cn_a", "600519", date(2026, 12, 18)) == "酿酒行业"
+    assert s.db.execute("SELECT COUNT(*) FROM sel_index WHERE market='cn_a'").fetchone()[0] == 1
+    fin = s.db.execute("SELECT field, announced FROM sel_financials WHERE market='cn_a' AND symbol='600519'").fetchall()
+    fields = {r[0] for r in fin}
+    assert set(feeds.NEEDED) <= fields
+    assert all(r[1] == "2026-10-31" for r in fin)
