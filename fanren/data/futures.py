@@ -159,8 +159,13 @@ def comex_contract_ticker(symbol: str, products) -> str:
 def parse_yahoo(payload, symbol: str, step: timedelta) -> list[IBar]:
     try:
         res = payload["chart"]["result"][0]
-        if symbol.endswith(".CMX") and res.get("meta", {}).get("symbol") != symbol:
+        meta = res.get("meta") or {}
+        if not isinstance(meta, dict):
+            raise SourceError("invalid Yahoo metadata")
+        if (symbol.endswith(".CMX") or "symbol" in meta) and meta.get("symbol") != symbol:
             raise SourceError(f"{symbol}: response contract identity mismatch")
+        if step == timedelta(hours=1) and meta.get("dataGranularity", "1h") not in ("60m", "1h"):
+            raise SourceError("unexpected Yahoo interval")
         ts = res.get("timestamp") or []
         q = res["indicators"]["quote"][0]
     except (KeyError, TypeError, IndexError) as e:
