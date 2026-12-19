@@ -104,6 +104,13 @@ def check(store, now):
     for market in ("futures_cn", "comex", "cn_a", "hk", "us"):
         if store.get("feed_health:" + market, {}).get("ok") is False:
             issues["feed:" + market] = "行情中断"
+        revision = store.get("data_revision:" + market) or {}
+        try:
+            revised_at = datetime.fromisoformat(revision["at"]) if revision.get("at") else None
+        except (TypeError, ValueError):
+            revised_at = now
+        if revised_at is not None and now - revised_at < timedelta(hours=24):
+            issues["data_revision:" + market] = "已用于交易决策的K线被数据源改写"
         if store.get("protection_gaps:" + market):
             issues["protection:" + market] = "保护数量差异"
         halt = active_halt(store.db, market)
