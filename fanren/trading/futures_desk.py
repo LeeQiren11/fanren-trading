@@ -48,6 +48,10 @@ PAPER = Path(__file__).resolve().parents[2] / "config" / "paper.toml"
 CHASE = Decimal("0.02")
 PERIODS = ("1h", "4h")
 DESK_TAG = "desk"
+# The 4h research gate needs 400 bars. Copper and IF fold about three hourly bars into
+# each 4h bar, so rebuilding from only the latest 800 hours stays under that gate even
+# after older hours have been stored. 2400 hours covers the gate with partial sessions.
+HOURS_FOR_4H = 2400
 
 
 def load_paper(path: Path = PAPER) -> dict:
@@ -327,7 +331,7 @@ class FuturesDesk:
             self._clean(sym, bars, source, now, rep)
             if source == "sina" and bars and all(b.volume == 0 for b in bars):
                 rep.add(f"{sym} 新浪小时线成交量为 0，行情已保存；模拟成交仍会被拒绝")
-            hourly = self._bars(sym, "1h", 800)
+            hourly = self._bars(sym, "1h", HOURS_FOR_4H)
             four = F.closed_only(F.cn_4h(hourly) if self.mid == "futures_cn" else F.comex_4h(hourly), now)
             self.store.upsert_ibars(self.mid, four, "4h", "built")
             station.grade_aggregates(self.store, self.mid, sym, four, now=now)

@@ -158,6 +158,19 @@ def test_cn_roll_closes_old_and_reopens_in_new_main():
     assert store.get("pos:futures_cn:shadow:t@1h:au2704")["side"] == 1
 
 
+def test_4h_rebuild_keeps_hours_beyond_the_old_800_cap():
+    from fanren.trading.futures_desk import CycleReport, HOURS_FOR_4H
+    end = datetime(2026, 12, 8, 15, tzinfo=UTC)
+    bars = [IBar("MGC", end - timedelta(hours=999 - i), D("3000"), D("3001"), D("2999"), D("3000"), 10)
+            for i in range(1000)]
+    store = Store()
+    desk = FuturesDesk(store, "comex", Feed(lambda product: bars, lambda sym: [], delivery_months={}), comex_cfg())
+    desk.refresh(end + timedelta(minutes=3), CycleReport())
+    n1 = store.db.execute("SELECT count(*) FROM ibars WHERE symbol='MGC.c' AND period='1h'").fetchone()[0]
+    n4 = store.db.execute("SELECT count(*) FROM ibars WHERE symbol='MGC.c' AND period='4h'").fetchone()[0]
+    assert HOURS_FOR_4H >= 1600 and n1 == 1000 and n4 >= 220
+
+
 def test_monthly_gates_record_trials():
     from fanren.research.futures_gates import run_all
     store = Store()

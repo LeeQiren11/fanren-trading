@@ -38,7 +38,9 @@ Known limitations (written down, not hidden):
   needed fields that were missing, so the first run on the server shows what to fix.
 
 Pace and budget: one call every ``pace_seconds``; the daily run stops queued work after ``minutes`` and
-carries the rest to the next day. Failures are recorded in ``selection:feed:{market}`` and raise an alert;
+carries the rest to the next day. A-share statements try Eastmoney first. After one miss, that run
+uses Sina for the rest and may go past ``statements_per_day`` until the minute budget is gone.
+Failures are recorded in ``selection:feed:{market}`` and raise an alert;
 a failed fetch never deletes or zeroes data.
 """
 from __future__ import annotations
@@ -605,9 +607,9 @@ def _enqueue(store, market: str, kind: str, items: Iterable[str]) -> int:
     return len(add)
 
 
-def _drain(store, market: str, kind: str, lib: Lib, limit: int, work: Callable[[str], None]) -> int:
+def _drain(store, market: str, kind: str, lib: Lib, limit: int | Callable[[], int], work: Callable[[str], None]) -> int:
     done = 0
-    while done < limit and lib.time_left():
+    while done < (limit() if callable(limit) else limit) and lib.time_left():
         q = _q(store, market)
         items = q.get(kind, [])
         if not items:
@@ -759,7 +761,71 @@ def cn_industry(store, lib: Lib, day: date, rep: Report, budget: int = 200, *, p
     rep.add(f"新浪行业板块 {len(sectors)} 个，分类变化 {changed} 只")
 
 
-def cn_statements(store, lib: Lib, symbol: str, rep: Report, *, prefer_sina: bool = False) -> None:
+# One call per sheet per report period covers every listed name. The per-symbol Eastmoney
+# report functions are a different API and are not used once these three exist.
+EM_PERIOD = (
+    ("stock_zcfz_em", {
+        "资产-总资产": ("total_assets", False), "负债-总负债": ("total_liabilities", False),
+        "股东权益合计": ("equity", False), "资产-货币资金": ("cash", False),
+        "资产-应收账款": ("receivables", False),
+    }),
+    ("stock_lrb_em", {
+        "营业总收入": ("revenue", True), "净利润": ("net_income", True), "营业利润": ("ebit", True),
+    }),
+    ("stock_xjll_em", {
+        "经营性现金流-现金流量净额": ("cfo", True),
+    }),
+)
+
+
+def cn_period_statements(store, lib: Lib, day: date, rep: Report) -> Optional[int]:
+    """Store the Eastmoney period tables (all names in a few calls). None if those functions are absent.
+
+    Announcement dates are kept. A row with no announcement day is still stored and later marked
+    estimated by the point-in-time layer. This does not walk the per-symbol statement APIs.
+    """
+    if not all(lib.has(fn) for fn, _cols in EM_PERIOD):
+        return None
+    symbols: set[str] = set()
+    dated = 0
+    skipped = 0
+    for period in _report_periods(day):
+        months = _months(period, 12)
+        rows: list[pit.FinRow] = []
+        seen: set[str] = set()
+        for fn, cols in EM_PERIOD:
+            if not lib.has(fn):
+                continue
+            for r in lib(fn, date=period.strftime("%Y%m%d")) or []:
+                code = _code(_pick(r, ("股票代码", "SECURITY_CODE", "代码")), 6)
+                if not cn_board(code):
+                    skipped += 1
+                    continue
+                ann = _date(_pick(r, ("公告日期", "NOTICE_DATE", "披露日期")))
+                if ann is not None:
+                    dated += 1
+                wrote = False
+                for col, (field, flow) in cols.items():
+                    value = _num(r.get(col))
+                    if value is None:
+                        continue
+                    span = months if flow else 0
+                    if span is None:
+                        continue
+                    rows.append(pit.FinRow(code, period, span, field, value, ann))
+                    wrote = True
+                if wrote:
+                    seen.add(code)
+        if rows:
+            pit.add_financials(store, "cn_a", rows, "akshare:em_period_statements")
+            symbols |= seen
+            rep.add(f"东财 {period.isoformat()} 报告期写入 {len(seen)} 只")
+    rep.add(f"东财按报告期合计 {len(symbols)} 只，带公告日的字段行 {dated}，跳过无代码 {skipped}")
+    return len(symbols)
+
+
+def cn_statements(store, lib: Lib, symbol: str, rep: Report, *, prefer_sina: bool = False) -> str:
+    """Import one name. Returns ``em``, ``sina``, or ``""`` when nothing was stored."""
     if not prefer_sina:
         err_before = len(lib.errors)
         sheets = [lib(fn, symbol=em_code(symbol)) or [] for fn in CN_SHEETS]
@@ -767,18 +833,20 @@ def cn_statements(store, lib: Lib, symbol: str, rep: Report, *, prefer_sina: boo
         if rows:
             pit.add_financials(store, "cn_a", rows, "akshare:em_statements")
             _note_missing(rep, [r for r in rows if r.period_end == max(x.period_end for x in rows)])
-            return
+            return "em"
         if not lib.has("stock_financial_report_sina"):
-            return
+            return ""
         del lib.errors[err_before:len(lib.errors)]
     if not lib.has("stock_financial_report_sina"):
-        return
+        return ""
     sc = sina_code(symbol)
     sheets = [lib("stock_financial_report_sina", symbol=sc, indicator=ind) or [] for ind in CN_SHEETS_SINA]
     rows = cn_statement_rows_sina(sheets, symbol)
     if rows:
         pit.add_financials(store, "cn_a", rows, "akshare:sina_statements")
         _note_missing(rep, [r for r in rows if r.period_end == max(x.period_end for x in rows)])
+        return "sina"
+    return ""
 
 
 def _report_periods(day: date) -> list[date]:
@@ -871,11 +939,40 @@ def daily_cn(store, lib: Lib, day: date, prev_day: Optional[date], s: dict, rep:
     if _due(store, "selection:feed:listings:cn_a", day, 7) or not pit.listed_on(store, "cn_a", day):
         cn_listings(store, lib, rep)
         store.put("selection:feed:listings:cn_a", day.isoformat())
-    added = _enqueue(store, "cn_a", "statements", cn_announcements(store, lib, day, prefer_sina=em_blocked))
-    rep.add(f"新公告财报 {added} 只排队")
-    done = _drain(store, "cn_a", "statements", lib, int(s["statements_per_day"]),
-                  lambda c: cn_statements(store, lib, c, rep, prefer_sina=em_blocked))
-    rep.add(f"财报导入 {done} 只")
+    # The bulk income sheet used to be only a name list. `if new: return new` then stopped,
+    # so a short list finished the statement step with no error and the job moved on to
+    # industry while the figures in that sheet were never stored. Write the period tables
+    # first. Names they do not cover fall through to Sina, still inside the daily cap.
+    bulk = cn_period_statements(store, lib, day, rep)
+    if bulk is None:
+        added = _enqueue(store, "cn_a", "statements", cn_announcements(store, lib, day, prefer_sina=em_blocked))
+        rep.add(f"新公告财报 {added} 只排队")
+        state = {"prefer": em_blocked, "cap": int(s["statements_per_day"])}
+
+        def one_statement(code: str) -> None:
+            got = cn_statements(store, lib, code, rep, prefer_sina=state["prefer"])
+            if got == "em":
+                return
+            state["prefer"] = True
+            if lib.has("stock_financial_report_sina"):
+                state["cap"] = max(state["cap"], len(_q(store, "cn_a").get("statements", [])))
+
+        done = _drain(store, "cn_a", "statements", lib, lambda: state["cap"], one_statement)
+        rep.add(f"财报导入 {done} 只")
+    else:
+        latest = _report_periods(day)[-1].isoformat()
+        last_day = _market_last_day(store, "cn_a", day + timedelta(days=1))
+        missing: list[str] = []
+        if last_day and lib.has("stock_financial_report_sina"):
+            missing = [r[0] for r in store.db.execute(
+                "SELECT p.symbol FROM sel_prices p WHERE p.market='cn_a' AND p.day=? "
+                "AND NOT EXISTS (SELECT 1 FROM sel_financials f WHERE f.market='cn_a' AND f.symbol=p.symbol AND f.period_end=?)",
+                (last_day.isoformat(), latest)).fetchall()]
+        added = _enqueue(store, "cn_a", "statements", missing)
+        rep.add(f"报告期表未覆盖 {added} 只，改走新浪")
+        done = _drain(store, "cn_a", "statements", lib, int(s["statements_per_day"]),
+                      lambda c: cn_statements(store, lib, c, rep, prefer_sina=True))
+        rep.add(f"新浪补齐财报 {done} 只")
     since = day - timedelta(days=int(s["repair_days"]))
     _drain(store, "cn_a", "history", lib, 10 ** 6,
            lambda c: _history(store, lib, "cn_a", c, since, day, prefer_fallback=em_blocked))
@@ -1163,6 +1260,7 @@ def backfill(store, market: str, lib: Lib, since: date, end: date, s: dict,
     get = http or (lambda url: http_get(url, s["identity"]))
     edgar = Lib(None, float(s["edgar_pace_seconds"]), lib.sleep, lib.clock, lib.deadline)
     n = 0
+    prefer_sina = False
     for sym in names:
         if sym in done:
             continue
@@ -1170,7 +1268,9 @@ def backfill(store, market: str, lib: Lib, since: date, end: date, s: dict,
             break
         _history(store, lib, market, sym, since, end)
         if market == "cn_a":
-            cn_statements(store, lib, sym, rep)
+            got = cn_statements(store, lib, sym, rep, prefer_sina=prefer_sina)
+            if got != "em":
+                prefer_sina = True
         elif market == "hk":
             hk_profile(store, lib, sym, end, rep)
             hk_statements(store, lib, sym, rep)
