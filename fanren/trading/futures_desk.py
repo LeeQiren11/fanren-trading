@@ -348,7 +348,11 @@ class FuturesDesk:
             self._clean(sym, bars, source, now, rep)
 
     def quality_blocker(self, series: str, period: str, end: datetime, symbol: str) -> Optional[str]:
-        """开仓前查数据质量：信号窗口和成交合约的最新 K 线都必须是 A，否则不开仓（平仓不受影响）。"""
+        """开仓前查数据质量：信号窗口和成交合约的最新 K 线都必须达到可开仓标准，否则不开仓（平仓不受影响）。
+
+        开市后，更早且仅因交易时段外被标成 B 的 K 线不阻断；最新信号根或最新合约根若本身是时段外 B，仍然阻断。
+        无成交、未清洗、跳变待确认等仍然阻断。
+        """
         grade, why = station.window_grade(self.store, self.mid, series, period, end, self.quality_window)
         if grade != "A":
             return f"信号数据 {grade} 级：{why}"
