@@ -52,6 +52,41 @@ def test_sina_refuses_bad_rows():
         F.cn_bars("AU2905", "60m", client(lambda u: b"var _x=(null);"))
 
 
+def test_sina_global_hourly_is_beijing_bar_end():
+    rows = [{"d": "2026-12-18 06:00:00", "o": "4300.1", "h": "4302", "l": "4298", "c": "4301.5", "v": "0", "p": "0"},
+            {"d": "2026-12-18 08:00:00", "o": "4301.5", "h": "4304", "l": "4300", "c": "4303", "v": "0", "p": "0"}]
+    bars = F.parse_sina_global_hourly(sina_rows(rows), "GC=F")
+    assert bars[0].ts == datetime(2026, 12, 17, 22, 0, tzinfo=UTC)   # 06:00 Beijing
+    assert bars[1].ts == datetime(2026, 12, 18, 0, 0, tzinfo=UTC)
+    assert bars[0].symbol == "GC=F" and bars[0].volume == 0 and str(bars[0].close) == "4301.5"
+    with pytest.raises(SourceError):
+        F.parse_sina_global_hourly(b"<html>blocked</html>", "SI=F")
+
+
+def test_sina_hourly_refuses_delivery_month():
+    with pytest.raises(SourceError, match="no free COMEX hourly"):
+        F.comex_hourly_sina("MGCG27.CMX")
+
+
+def test_sina_micro_symbols_use_gc_si_and_drop_the_unfinished_bar():
+    seen = []
+
+    def body(url):
+        seen.append(url)
+        return sina_rows([
+            {"d": "2026-12-18 20:00:00", "o": "3660", "h": "3662", "l": "3658", "c": "3661", "v": "0"},
+            {"d": "2026-12-18 21:00:00", "o": "3661", "h": "3664", "l": "3660", "c": "3663", "v": "0"},
+        ])
+
+    now = datetime(2026, 12, 18, 12, 30, tzinfo=UTC)  # 20:30 Beijing; the 21:00 bar is still open
+    bars = F.comex_hourly_sina("MGC=F", client(body), now)
+    assert "symbol=GC" in seen[0] and "symbol=MGC" not in seen[0]
+    assert len(bars) == 1 and bars[0].symbol == "MGC=F" and bars[0].volume == 0
+    assert bars[0].ts == datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+    F.comex_hourly_sina("SIL=F", client(body), now)
+    assert "symbol=SI" in seen[1] and "symbol=SIL" not in seen[1]
+
+
 def test_yahoo_parse_skips_nulls_and_uses_end_time():
     t0 = int(datetime(2026, 12, 8, 14, 0, tzinfo=UTC).timestamp())
     payload = {"chart": {"result": [{"timestamp": [t0, t0 + 3600, t0 + 7200],
