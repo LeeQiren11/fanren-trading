@@ -167,11 +167,12 @@ def test_window_grade_and_aggregates(tmp_path):
     station.ingest_intraday(s, "futures_cn", "AU0", "1h", flat(10), "feed",
                             in_session=lambda ts: ts != T0 + timedelta(hours=2))
     assert station.window_grade(s, "futures_cn", "AU0", "1h", end, 5)[0] == "A"
-    # 入库仍保留“交易时段外”的 B，但开仓窗口不再被它单独拉低
+    # 入库仍保留“交易时段外”的 B。更早的这种 B 不拉低后续窗口；最新一根自己是时段外 B 仍阻断
     stored = dict(s.db.execute("SELECT ts, grade || ':' || reasons FROM bar_quality WHERE period='1h'").fetchall())
     assert stored[bar(2).ts.isoformat()] == "B:交易时段外"
     assert station.window_grade(s, "futures_cn", "AU0", "1h", end, 10)[0] == "A"
-    assert station.window_grade(s, "futures_cn", "AU0", "1h", bar(2).ts, 1)[0] == "A"
+    g, why = station.window_grade(s, "futures_cn", "AU0", "1h", bar(2).ts, 1)
+    assert g == "B" and "交易时段外" in why
     # 没经过清洗站的 K 线按“未清洗”
     s.upsert_ibars("futures_cn", [bar(10)], "1h", "manual")
     assert station.window_grade(s, "futures_cn", "AU0", "1h", end + timedelta(hours=1), 1) == (
@@ -182,6 +183,8 @@ def test_window_grade_and_aggregates(tmp_path):
     rows = dict(s.db.execute("SELECT ts, grade FROM bar_quality WHERE period='4h'").fetchall())
     assert rows == {bar(3).ts.isoformat(): "B", bar(7).ts.isoformat(): "A"}
     assert station.window_grade(s, "futures_cn", "AU0", "4h", bar(7).ts, 2)[0] == "A"
+    g, why = station.window_grade(s, "futures_cn", "AU0", "4h", bar(3).ts, 1)
+    assert g == "B" and "组成的小时线未全部合格" in why
 
 
 # ---- 接进期货交易台：开仓只认 A，平仓不受影响 ---------------------------------------------------------
@@ -290,8 +293,12 @@ def test_weekend_outside_session_does_not_block_entry_window(tmp_path):
     desk = FuturesDesk(s, "futures_cn", Feed(lambda _: [], lambda _: []), cfg)
     assert desk.quality_blocker("au.c", "1h", reopen, "au2702") is None
     assert desk.quality_blocker("au.c", "4h", four[-1].ts, "au2702") is None
-    # 最新一根若仍是时段外的周末线，合约检查同样不因这一条单独拒绝
-    assert desk.quality_blocker("au.c", "1h", weekend[0], "au2702") is None
+    # 决定开仓的那一根自己若是周末/时段外线，信号窗口和合约最新根都要挡住
+    weekend_block = desk.quality_blocker("au.c", "1h", weekend[0], "au2702")
+    assert weekend_block and "交易时段外" in weekend_block
+    weekend_4h = next(b for b in four if b.ts == weekend[0] or b.ts == weekend[1])
+    weekend_4h_block = desk.quality_blocker("au.c", "4h", weekend_4h.ts, "au2702")
+    assert weekend_4h_block and weekend_4h_block.startswith("信号数据 ")
 
 
 def test_halt_bar_still_blocks_entry_window(tmp_path):
@@ -347,11 +354,12 @@ def test_outside_session_bar_does_not_block_protective_exit(tmp_path):
     dead = replace(first, ts=weekend, open=D(595), high=D(595), low=D(595), close=D(595), volume=80)
     d.feed.contract_1h = lambda _: [first, dead]
     d.cycle(dead.ts)
-    assert station.window_grade(s, "futures_cn", SYMBOL, "1h", dead.ts, 1)[0] == "A"
+    g, why = station.window_grade(s, "futures_cn", SYMBOL, "1h", dead.ts, 1)
+    assert g == "B" and "交易时段外" in why
     stored = s.db.execute(
         "SELECT grade, reasons FROM bar_quality WHERE symbol=? AND period='1h' AND ts=?",
         (SYMBOL, dead.ts.isoformat())).fetchone()
     assert stored == ("B", "交易时段外")
-    # 时段外的 B 不挡平仓：这根有成交量，止损当场成交
+    # 最新一根是时段外 B 会挡开仓，但不挡平仓：这根有成交量，止损当场成交
     assert s.get(KEY) is None
     assert [(f[2], f[3]) for f in s.load_fills("futures_cn", "shadow")] == [("buy", 2), ("sell", 2)]

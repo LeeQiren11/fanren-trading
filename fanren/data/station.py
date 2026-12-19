@@ -6,8 +6,9 @@
 - 被改写的 K 线如果已经被交易决策用过（同一市场在它之后有决策记录），标记 used 并在 kv 里留告警，
   由 fanren.alerts 发出。
 - 开仓只认 A：``window_grade`` 给出信号窗口里最差的标记，缺标记按“未清洗”处理。
-  仅因“交易时段外”被标成 B 的 K 线仍保留原标记，但不单独阻断开仓窗口；无成交、缺数、
-  跳变待确认等其他 B/Q 仍然阻断。4 小时线若只是组成小时线里夹了时段外的 B，同样不阻断。
+  仅因“交易时段外”被标成 B 的更早 K 线仍保留原标记，开市后不单独阻断开仓窗口；
+  正在判断的最新一根若本身是时段外 B，仍然阻断。无成交、缺数、跳变待确认等其他 B/Q 仍然阻断。
+  4 小时线若只是组成小时线里夹了时段外的 B，也只在它不是最新判断根时忽略。
 """
 from __future__ import annotations
 
@@ -151,7 +152,7 @@ def _reason_list(reasons: Optional[str]) -> list[str]:
 
 
 def outside_session_only(grade: Optional[str], reasons: Optional[str]) -> bool:
-    """B 级且唯一原因是“交易时段外”。日历标记要留着，但不能单独挡住开仓。"""
+    """B 级且唯一原因是“交易时段外”。日历标记要留着；只有更早的这种 B 才不挡开仓窗口。"""
     return (grade or "Q") == "B" and _reason_list(reasons) == ["交易时段外"]
 
 
@@ -186,8 +187,9 @@ def _aggregate_outside_session_only(store, market: str, symbol: str, ts: str, n:
 def window_grade(store, market: str, symbol: str, period: str, end: datetime, n: int) -> tuple[str, str]:
     """信号窗口（截至 end 的最近 n 根）里最差的标记和原因。缺标记按 Q（未清洗）。
 
-    入库标记不改写。判断开仓窗口时，仅因“交易时段外”被标成 B 的小时线忽略不计；
-    4 小时线若组成小时线除此之外全部合格，也不计入最差标记。无成交、备用源不一致、
+    入库标记不改写。判断开仓窗口时，仅因“交易时段外”被标成 B、且早于当前最新判断根的
+    小时线忽略不计；4 小时线若组成小时线除此之外全部合格，同样只忽略更早的那一根。
+    最新判断根自己若是时段外 B，仍然阻断，避免在休市 K 线上开仓。无成交、备用源不一致、
     未清洗、跳变待确认等仍然按原等级阻断。
     """
     rows = store.db.execute(
@@ -196,12 +198,15 @@ def window_grade(store, market: str, symbol: str, period: str, end: datetime, n:
         " ORDER BY i.ts DESC LIMIT ?", (market, symbol, period, end.isoformat(), int(n))).fetchall()
     if not rows:
         return "Q", "没有已清洗的 K 线"
+    newest = rows[0][0]
     g, why = "A", ""
     for ts, grade, reasons, bar_n in rows:
         grade = grade or "Q"
-        if outside_session_only(grade, reasons):
+        earlier = ts != newest
+        if earlier and outside_session_only(grade, reasons):
             continue
-        if period != "1h" and grade != "A" and _aggregate_outside_session_only(store, market, symbol, ts, bar_n):
+        if earlier and period != "1h" and grade != "A" and _aggregate_outside_session_only(
+                store, market, symbol, ts, bar_n):
             continue
         if Q.RANK[grade] > Q.RANK[g]:
             g, why = grade, f"{ts} {reasons or '未经清洗'}"
