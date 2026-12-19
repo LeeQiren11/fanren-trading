@@ -20,8 +20,8 @@ KEY = 'pos:futures_cn:shadow:fixture:au2702'
 def session_hours(end, n, market='futures_cn'):
     """n bar ends at or before `end`, oldest first, only hours that touch a trading session.
 
-    Real feeds have no hourly bars while the market is shut, and the cleaning station grades
-    such bars B (no new entries), so fixtures that need entries use trading hours only."""
+    The cleaning station still grades shut-market bars B (交易时段外), but those marks no
+    longer block entries by themselves; fixtures that need entries still use trading hours."""
     from fanren.markets import load_market
     plugin, out, t = load_market(market), [], end
     while len(out) < n:

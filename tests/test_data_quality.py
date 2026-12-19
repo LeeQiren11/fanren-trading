@@ -167,16 +167,21 @@ def test_window_grade_and_aggregates(tmp_path):
     station.ingest_intraday(s, "futures_cn", "AU0", "1h", flat(10), "feed",
                             in_session=lambda ts: ts != T0 + timedelta(hours=2))
     assert station.window_grade(s, "futures_cn", "AU0", "1h", end, 5)[0] == "A"
-    g, why = station.window_grade(s, "futures_cn", "AU0", "1h", end, 10)
-    assert g == "B" and "交易时段外" in why
+    # 入库仍保留“交易时段外”的 B，但开仓窗口不再被它单独拉低
+    stored = dict(s.db.execute("SELECT ts, grade || ':' || reasons FROM bar_quality WHERE period='1h'").fetchall())
+    assert stored[bar(2).ts.isoformat()] == "B:交易时段外"
+    assert station.window_grade(s, "futures_cn", "AU0", "1h", end, 10)[0] == "A"
+    assert station.window_grade(s, "futures_cn", "AU0", "1h", bar(2).ts, 1)[0] == "A"
     # 没经过清洗站的 K 线按“未清洗”
     s.upsert_ibars("futures_cn", [bar(10)], "1h", "manual")
     assert station.window_grade(s, "futures_cn", "AU0", "1h", end + timedelta(hours=1), 1) == (
         "Q", f"{bar(10).ts.isoformat()} 未经清洗")
     four = [replace(bar(3), n=4), replace(bar(7), n=4)]
+    s.upsert_ibars("futures_cn", four, "4h", "built")
     station.grade_aggregates(s, "futures_cn", "AU0", four)
     rows = dict(s.db.execute("SELECT ts, grade FROM bar_quality WHERE period='4h'").fetchall())
     assert rows == {bar(3).ts.isoformat(): "B", bar(7).ts.isoformat(): "A"}
+    assert station.window_grade(s, "futures_cn", "AU0", "4h", bar(7).ts, 2)[0] == "A"
 
 
 # ---- 接进期货交易台：开仓只认 A，平仓不受影响 ---------------------------------------------------------
@@ -216,3 +221,137 @@ def test_desk_blocks_open_on_unconfirmed_data_but_stops_still_fill(tmp_path):
     d.feed.contract_1h = lambda _: [first, dead, nxt]
     d.cycle(nxt.ts)
     assert [(f[2], f[3]) for f in s2.load_fills("futures_cn", "shadow")] == [("buy", 2), ("sell", 2)]
+
+
+def _gold():
+    from fanren.markets import load_market
+    plugin = load_market("futures_cn")
+    return plugin, plugin.instrument("au2702", "au")
+
+
+def _in_session_hours(end, n):
+    plugin, inst = _gold()
+    out, t = [], end
+    while len(out) < n:
+        if plugin.bar_in_session(t, inst):
+            out.append(t)
+        t -= timedelta(hours=1)
+    return out[::-1]
+
+
+def _session_bar(ts, sym="au.c", v=100, flat=False):
+    px = D("600")
+    if flat:
+        return IBar(sym, ts, px, px, px, px, 0)
+    return IBar(sym, ts, px, D("601"), D("599"), px, v)
+
+
+def test_weekend_outside_session_does_not_block_entry_window(tmp_path):
+    """周末/时段外 B 留在库里，但重新开市后不应挡住本来全是 A 的开仓窗口。"""
+    from fanren.trading.futures_desk import Feed, FuturesDesk, load_paper
+
+    plugin, inst = _gold()
+    s = Store(tmp_path / "weekend.db")
+    reopen = datetime(2026, 12, 21, 1, 30, tzinfo=timezone.utc)   # 周一 09:30 北京，黄金日盘第一根
+    hours = _in_session_hours(reopen, 22)
+    weekend = [
+        datetime(2026, 12, 19, 1, 30, tzinfo=timezone.utc),     # 周六 09:30
+        datetime(2026, 12, 13, 16, 0, tzinfo=timezone.utc),      # 周一 00:00，周日夜盘不开
+    ]
+    assert all(plugin.bar_in_session(ts, inst) for ts in hours)
+    assert all(not plugin.bar_in_session(ts, inst) for ts in weekend)
+
+    def series(sym):
+        bars = [_session_bar(ts, sym) for ts in hours]
+        bars += [_session_bar(ts, sym) for ts in weekend]
+        return sorted(bars, key=lambda b: b.ts)
+
+    in_session = lambda ts: plugin.bar_in_session(ts, inst)
+    station.ingest_intraday(s, "futures_cn", "au.c", "1h", series("au.c"), "feed", in_session=in_session)
+    station.ingest_intraday(s, "futures_cn", "au2702", "1h", series("au2702"), "feed", in_session=in_session)
+    weekend_grade = s.db.execute(
+        "SELECT grade, reasons FROM bar_quality WHERE symbol='au.c' AND period='1h' AND ts=?",
+        (weekend[0].isoformat(),)).fetchone()
+    assert weekend_grade == ("B", "交易时段外")
+
+    hourly = s.load_ibars("futures_cn", "au.c", "1h")
+    from fanren.data.futures import cn_4h, with_trading_day
+    four = cn_4h(with_trading_day(hourly, plugin.is_trading_day))
+    s.upsert_ibars("futures_cn", four, "4h", "built")
+    station.grade_aggregates(s, "futures_cn", "au.c", four)
+    mixed = [b for b in four if b.ts == weekend[0] or b.ts == weekend[1]]
+    assert mixed, four
+    stored_4h = {ts: (g, r) for ts, g, r in s.db.execute(
+        "SELECT ts, grade, reasons FROM bar_quality WHERE symbol='au.c' AND period='4h'")}
+    assert any(stored_4h[b.ts.isoformat()][0] == "B" for b in mixed)
+
+    cfg = load_paper()
+    cfg["futures_cn"] = {"products": {"au": "AU"}}
+    desk = FuturesDesk(s, "futures_cn", Feed(lambda _: [], lambda _: []), cfg)
+    assert desk.quality_blocker("au.c", "1h", reopen, "au2702") is None
+    assert desk.quality_blocker("au.c", "4h", four[-1].ts, "au2702") is None
+    # 最新一根若仍是时段外的周末线，合约检查同样不因这一条单独拒绝
+    assert desk.quality_blocker("au.c", "1h", weekend[0], "au2702") is None
+
+
+def test_halt_bar_still_blocks_entry_window(tmp_path):
+    """无成交是真质量问题：即使窗口里还有时段外 B，开仓仍要挡住。"""
+    from fanren.trading.futures_desk import Feed, FuturesDesk, load_paper
+
+    plugin, inst = _gold()
+    s = Store(tmp_path / "halt.db")
+    halt = datetime(2026, 12, 17, 7, 0, tzinfo=timezone.utc)     # 周四 15:00 北京，au.c 曾因无成交被标 B
+    reopen = datetime(2026, 12, 21, 1, 30, tzinfo=timezone.utc)
+    hours = _in_session_hours(reopen, 16)          # 让周四无成交那根仍落在最近 20 根窗口里
+    weekend = datetime(2026, 12, 19, 1, 30, tzinfo=timezone.utc)
+    in_session = lambda ts: plugin.bar_in_session(ts, inst)
+
+    def series(sym):
+        stamps = sorted(set(hours) | {halt, weekend})
+        return [_session_bar(ts, sym, flat=(ts == halt)) for ts in stamps]
+
+    station.ingest_intraday(s, "futures_cn", "au.c", "1h", series("au.c"), "feed", in_session=in_session)
+    station.ingest_intraday(s, "futures_cn", "au2702", "1h", series("au2702"), "feed", in_session=in_session)
+    halt_grade = s.db.execute(
+        "SELECT grade, reasons FROM bar_quality WHERE symbol='au.c' AND period='1h' AND ts=?",
+        (halt.isoformat(),)).fetchone()
+    assert halt_grade == ("B", "无成交（停牌或无报价）")
+
+    cfg = load_paper()
+    cfg["futures_cn"] = {"products": {"au": "AU"}}
+    desk = FuturesDesk(s, "futures_cn", Feed(lambda _: [], lambda _: []), cfg)
+    blocked = desk.quality_blocker("au.c", "1h", reopen, "au2702")
+    assert blocked and "无成交" in blocked
+    latest_halt = desk.quality_blocker("au.c", "1h", halt, "au2702")
+    assert latest_halt and "无成交" in latest_halt
+    from fanren.data.futures import cn_4h, with_trading_day
+    four = cn_4h(with_trading_day(s.load_ibars("futures_cn", "au.c", "1h"), plugin.is_trading_day))
+    s.upsert_ibars("futures_cn", four, "4h", "built")
+    station.grade_aggregates(s, "futures_cn", "au.c", four)
+    blocked_4h = desk.quality_blocker("au.c", "4h", four[-1].ts, "au2702")
+    assert blocked_4h and blocked_4h.startswith("信号数据 ")
+
+
+def test_outside_session_bar_does_not_block_protective_exit(tmp_path):
+    """已有持仓：最新合约线即使是时段外 B，止损仍触发并在下一根成交。"""
+    from test_v15_restart import NOW, SYMBOL, KEY, desk, seed
+
+    s = Store(tmp_path / "exit-weekend.db")
+    seed(s)
+    d = desk(s)
+    d.cycle(NOW)
+    first = d.feed.contract_1h(SYMBOL)[0]
+    weekend = datetime(2026, 12, 19, 1, 30, tzinfo=timezone.utc)
+    plugin, inst = _gold()
+    assert not plugin.bar_in_session(weekend, inst)
+    dead = replace(first, ts=weekend, open=D(595), high=D(595), low=D(595), close=D(595), volume=80)
+    d.feed.contract_1h = lambda _: [first, dead]
+    d.cycle(dead.ts)
+    assert station.window_grade(s, "futures_cn", SYMBOL, "1h", dead.ts, 1)[0] == "A"
+    stored = s.db.execute(
+        "SELECT grade, reasons FROM bar_quality WHERE symbol=? AND period='1h' AND ts=?",
+        (SYMBOL, dead.ts.isoformat())).fetchone()
+    assert stored == ("B", "交易时段外")
+    # 时段外的 B 不挡平仓：这根有成交量，止损当场成交
+    assert s.get(KEY) is None
+    assert [(f[2], f[3]) for f in s.load_fills("futures_cn", "shadow")] == [("buy", 2), ("sell", 2)]
