@@ -97,7 +97,8 @@ def real_feed(market_id: str, cfg: dict) -> Feed:
             raise ValueError(f"invalid COMEX delivery month for {product}")
         F.comex_contract_ticker(symbol, codes)
     return Feed(ysig, ycon, delivery_months=months,
-                router=Router(lambda ticker, now: F.comex_bars(ticker, "60m", client)))
+                router=Router(lambda ticker, now: F.comex_bars(ticker, "60m", client),
+                              lambda ticker, now: F.comex_hourly_sina(ticker, client, now)))
 
 
 def product_of(symbol: str) -> str:
@@ -247,6 +248,8 @@ class FuturesDesk:
             sym = self.series(p)
             bars = [F.IBar(sym, b.ts, b.open, b.high, b.low, b.close, b.volume, b.oi, b.trading_day) for b in bars]
             self.store.upsert_ibars(self.mid, bars, "1h", source, preserve=self.feed.router is not None)
+            if source == "sina" and bars and all(b.volume == 0 for b in bars):
+                rep.add(f"{sym} 新浪小时线成交量为 0，行情已保存；模拟成交仍会被拒绝")
             hourly = self._bars(sym, "1h", 800)
             four = F.cn_4h(hourly) if self.mid == "futures_cn" else F.comex_4h(hourly)
             self.store.upsert_ibars(self.mid, F.closed_only(four, now), "4h", "built")
