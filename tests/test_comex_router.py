@@ -21,6 +21,14 @@ def enabled(monkeypatch):
     monkeypatch.setenv("FANREN_COMEX_DATABENTO", "1")
 
 
+@pytest.fixture(autouse=True)
+def no_live_sina(monkeypatch):
+    """Unit tests must not call Sina. Tests that want the free fallback replace this."""
+    def offline(*args, **kwargs):
+        raise F.SourceError("sina off in test")
+    monkeypatch.setattr(F, "comex_hourly_sina", offline)
+
+
 def test_rate_limit_shared_then_primary_recovers(enabled, monkeypatch):
     calls = []
 
@@ -52,6 +60,29 @@ def test_no_paid_access_by_default(enabled, monkeypatch):
     monkeypatch.setattr(R, "databento", lambda *a: pytest.fail("paid request"))
     with pytest.raises(F.SourceError):
         R.Router(lambda *a: []).read("GC=F", NOW, NOW)
+
+
+def test_free_sina_fallback_does_not_call_databento(monkeypatch):
+    monkeypatch.delenv("FANREN_COMEX_DATABENTO", raising=False)
+    monkeypatch.delenv("DATABENTO_API_KEY", raising=False)
+    monkeypatch.setattr(R, "databento", lambda *a, **k: pytest.fail("paid request"))
+    monkeypatch.setattr(F, "comex_hourly_sina", lambda ticker, client=None, now=None: [replace(BAR, symbol=ticker)])
+    assert R.Router(lambda *a: []).read("GC=F", NOW, NOW) == ([BAR], "sina")
+
+
+def test_sina_bars_keep_source_label(monkeypatch):
+    cfg = load_paper()
+    store = Store()
+    desk = FuturesDesk(store, "comex", real_feed("comex", cfg), cfg)
+    monkeypatch.setattr(F, "comex_bars", lambda *a: [])
+    monkeypatch.setattr(F, "comex_hourly_sina", lambda ticker, client=None, now=None: [replace(BAR, symbol=ticker, volume=0)])
+    monkeypatch.setattr(R, "databento", lambda *a, **k: pytest.fail("paid request"))
+    report = CycleReport()
+    desk.refresh(NOW, report)
+    rows = store.db.execute(
+        "SELECT symbol, source, volume FROM ibars WHERE period='1h' ORDER BY symbol").fetchall()
+    assert rows == [("MGC.c", "sina", 0), ("SIL.c", "sina", 0)]
+    assert any("成交量为 0" in line and "模拟成交仍会被拒绝" in line for line in report.lines)
 
 
 def test_csv_contract_and_timestamps(enabled, monkeypatch):

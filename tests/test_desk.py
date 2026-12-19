@@ -3,6 +3,7 @@ import json
 import threading
 import urllib.request
 from datetime import date, datetime, timezone
+from pathlib import Path
 
 from fanren.desk import snapshot
 from fanren.desk.demo import demo_store
@@ -19,6 +20,11 @@ def test_snapshot_empty_store():
     cn = snap["desks"][0]["markets"][0]
     assert cn["equity"] is None and cn["fills"] == [] and cn["budget_left"] == 40
     assert cn["open"] is True  # 11:00 Shanghai on a weekday
+    assert snap["ai"]["r_multiples"]["count"] == 0
+    assert "止损距离" in snap["ai"]["r_multiples"]["note"]
+    page = Path(__file__).parents[1].joinpath("fanren/desk/page.html").read_text(encoding="utf-8")
+    assert "待接数据" not in page and "同花顺国内数据端待接" not in page and "待接" not in page.split("选股漏斗")[0]
+    assert "研究源未启用" in page and "不是交易终端" in page
 
 
 def test_snapshot_demo_totals_by_currency():

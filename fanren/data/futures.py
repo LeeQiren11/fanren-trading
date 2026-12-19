@@ -10,6 +10,8 @@ the server with ``python -m fanren.data.futures --probe``):
   The hourly ``d`` is the bar's END time in Beijing time.
 - COMEX: Yahoo chart API (``GC=F``, ``SI=F``, ``MGC=F``): timestamps are bar STARTS (UTC).
   Backup for daily bars: Sina ``GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=GC``.
+  Backup for gold and silver hourly bars: Sina ``GlobalService.getMink`` (``GC`` / ``SI``).
+  Those timestamps are bar ENDs in Beijing time. The feed reports volume as 0.
 
 Every bar is stored with ``ts`` = bar END in UTC, so "bar closed" is simply ``now >= ts``.
 """
@@ -27,8 +29,13 @@ from .http import PoliteClient, SourceError
 
 SH = ZoneInfo("Asia/Shanghai")
 SINA = "https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20_x=/"
+SINA_GLOBAL_MIN = "https://gu.sina.cn/ft/api/jsonp.php/var%20_x=/GlobalService.getMink"
 YAHOO = "https://query1.finance.yahoo.com/v8/finance/chart/"
 HEAD_SINA = {"Referer": "https://finance.sina.com.cn/"}
+# Sina symbol MGC stops in 2019 and SIL is empty, so those codes are never requested.
+# The desk stores the continuous quotes as MGC.c and SIL.c (paper.toml: MGC = GC=F, SIL = SI=F).
+# MGC=F / SIL=F therefore use the same GC / SI hourlies. A delivery month is still refused.
+COMEX_FREE_HOURLY = {"GC=F": "GC", "MGC=F": "GC", "SI=F": "SI", "SIL=F": "SI"}
 
 
 @dataclass(frozen=True)
@@ -200,6 +207,47 @@ def comex_bars(symbol: str, period: str = "60m", client: PoliteClient | None = N
     return bars
 
 
+def parse_sina_global_hourly(body: bytes, ticker: str) -> list[IBar]:
+    """Sina global minute rows. ``d`` is the bar END in Beijing; volume is reported and often 0."""
+    out = []
+    try:
+        for r in _jsonp(body):
+            ts = datetime.strptime(str(r["d"])[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=SH).astimezone(timezone.utc)
+            if ts.minute or ts.second or ts.microsecond:
+                raise SourceError(f"{ticker}: Sina bar {r['d']} is not an exact hour")
+            out.append(_check(IBar(ticker, ts, _num(r["o"], "open"), _num(r["h"], "high"), _num(r["l"], "low"),
+                                   _num(r["c"], "close"), int(Decimal(str(r["v"]))))))
+    except (KeyError, TypeError, ValueError) as e:
+        raise SourceError(f"{ticker}: Sina global hourly format changed: {e}") from e
+    if [b.ts for b in out] != sorted({b.ts for b in out}):
+        raise SourceError(f"{ticker}: rows out of order or duplicated")
+    if not out:
+        raise SourceError(f"{ticker}: 0 hourly bars from Sina")
+    return out
+
+
+def comex_hourly_sina(ticker: str, client: PoliteClient | None = None,
+                      now: datetime | None = None) -> list[IBar]:
+    """Free hourly bars for the GC and SI continuous quotes. No key and no paid request.
+
+    ``MGC=F`` and ``SIL=F`` are the same Sina series as ``GC=F`` and ``SI=F``. The returned
+    bars keep the requested ticker so the router can label them. Volume is stored as Sina
+    reports it, which is 0; nothing is invented. The newest bar is often still forming
+    (its end is in the future) and is dropped when ``now`` is passed. Delivery months are refused.
+    """
+    product = COMEX_FREE_HOURLY.get(ticker)
+    if product is None:
+        raise SourceError(f"{ticker}: no free COMEX hourly series")
+    client = client or PoliteClient(retries=0)
+    body = client.get(SINA_GLOBAL_MIN, {"symbol": product, "type": 60}, HEAD_SINA)
+    bars = parse_sina_global_hourly(body, ticker)
+    if now is not None:
+        bars = [b for b in bars if b.ts <= now]
+    if not bars:
+        raise SourceError(f"{ticker}: 0 closed hourly bars from Sina")
+    return bars
+
+
 def comex_daily_sina(product: str, client: PoliteClient | None = None) -> list[IBar]:
     """Backup daily bars from Sina global futures (fields date/open/high/low/close/volume)."""
     client = client or PoliteClient()
@@ -299,6 +347,8 @@ def probe() -> int:
         ("新浪 沪深300股指主连 1小时", lambda: cn_bars("IF0", "60m", c)),
         ("Yahoo COMEX 黄金 1小时", lambda: comex_bars("GC=F", "60m", c)),
         ("Yahoo COMEX 白银 1小时", lambda: comex_bars("SI=F", "60m", c)),
+        ("新浪 COMEX 黄金 1小时(备用)", lambda: comex_hourly_sina("GC=F", c)),
+        ("新浪 COMEX 白银 1小时(备用)", lambda: comex_hourly_sina("SI=F", c)),
         ("新浪 COMEX 黄金 日线(备用)", lambda: comex_daily_sina("GC", c)),
     ]
     bad = 0

@@ -34,6 +34,7 @@ from ..core.ledger import Account, LedgerError
 from ..core.matcher import Bar, Fill, Order, Reject, match_bar
 from ..core.risk import DayState, RiskLimits, check_breakers, check_order
 from ..data import futures as F
+from ..data import station
 from ..data.comex_router import Router
 from ..data.roll import RollState, must_leave, next_main
 from ..markets import load_market
@@ -101,7 +102,8 @@ def real_feed(market_id: str, cfg: dict) -> Feed:
             raise ValueError(f"invalid COMEX delivery month for {product}")
         F.comex_contract_ticker(symbol, codes)
     return Feed(ysig, ycon, delivery_months=months,
-                router=Router(lambda ticker, now: F.comex_bars(ticker, "60m", client)))
+                router=Router(lambda ticker, now: F.comex_bars(ticker, "60m", client),
+                              lambda ticker, now: F.comex_hourly_sina(ticker, client, now)))
 
 
 def product_of(symbol: str) -> str:
@@ -135,6 +137,8 @@ class FuturesDesk:
         self.risk_per_trade = d(fut["risk_per_trade"])
         self.shadow_days = int(fut["shadow_days"])
         self.max_pending = int(fut["max_pending_bars"])
+        self.quality_window = int(fut.get("quality_window", 20))
+        self.jump_atr_mult = Decimal(str(fut.get("jump_atr_mult", "6")))
         self.risk_error = None
         try:
             self.limits = limits or RiskLimits.load()
@@ -219,6 +223,64 @@ class FuturesDesk:
         self.store.log_decision(ts, self.mid, team, setup, symbol, side, action, mode, reason)
         rep.add(f"{setup} {symbol} {'多' if side == 1 else '空'} {action}" + (f"（{reason}）" if reason else ""))
 
+    def _archive_r(self, meta: dict, closed_at: datetime) -> None:
+        """Keep the opening stop distance after the position meta is deleted.
+
+        R is the price result only: (exit − entry) × side ÷ |entry − stop|. Fees are not in it.
+        The exit is the volume-weighted price of the closing fills for this position. Older
+        closes have no record, because the stop used to be discarded with the position.
+        """
+        try:
+            entry, stop = d(meta["entry"]), d(meta["stop"])
+            opened = meta["opened"]
+            side = int(meta["side"])
+        except (KeyError, TypeError, ValueError, ArithmeticError):
+            return
+        distance = abs(entry - stop)
+        if distance <= 0 or side not in (1, -1) or not opened:
+            return
+        close_side = "sell" if side == 1 else "buy"
+        rows = self.store.db.execute(
+            "SELECT qty, price FROM fills WHERE market=? AND mode=? AND tag=? AND symbol=? AND side=? AND ts>=?",
+            (self.mid, meta.get("mode"), meta.get("tag") or "", meta.get("symbol"), close_side, opened)).fetchall()
+        qty = sum(q for q, _px in rows)
+        if qty <= 0:
+            return
+        exit_px = sum(d(px) * q for q, px in rows) / qty
+        key = self._r_key(meta)
+        prev = self.store.get(key) or {}
+        if prev.get("exit"):
+            return
+        if prev.get("entry") and prev.get("stop"):
+            entry, stop = d(prev["entry"]), d(prev["stop"])
+        self.store.put(key, {
+            "market": self.mid, "symbol": meta.get("symbol"), "setup": meta.get("setup") or prev.get("setup"),
+            "mode": meta.get("mode"), "tag": meta.get("tag"), "side": side,
+            "entry": str(entry), "stop": str(stop), "exit": str(exit_px),
+            "opened": opened, "closed": closed_at.isoformat(),
+        })
+
+    def _r_key(self, meta: dict) -> str:
+        return f"r_trade:{self.mid}:{meta.get('mode')}:{meta.get('tag')}:{meta.get('symbol')}:{meta.get('opened')}"
+
+    def _remember_stop(self, meta: dict) -> None:
+        """Store the opening stop as soon as the entry fills. Closing the position used to delete it."""
+        if not meta.get("opened") or self.store.get(self._r_key(meta)) is not None:
+            return
+        try:
+            entry, stop = d(meta["entry"]), d(meta["stop"])
+            side = int(meta["side"])
+        except (KeyError, TypeError, ValueError, ArithmeticError):
+            return
+        if abs(entry - stop) <= 0 or side not in (1, -1):
+            return
+        self.store.put(self._r_key(meta), {
+            "market": self.mid, "symbol": meta.get("symbol"), "setup": meta.get("setup"),
+            "mode": meta.get("mode"), "tag": meta.get("tag"), "side": side,
+            "entry": str(entry), "stop": str(stop), "exit": None,
+            "opened": meta["opened"], "closed": None,
+        })
+
     # ---- 1. data ------------------------------------------------------------------------------
     @staticmethod
     def _stale(last_bar_end: datetime, now: datetime, plugin, inst=None) -> bool:
@@ -243,6 +305,22 @@ class FuturesDesk:
             raise F.SourceError("stored hour ahead of COMEX calendar")
         return self.feed.router.read(ticker, now, expected, last)
 
+    def _clean(self, symbol: str, bars: list, source: str, now: datetime, rep: CycleReport,
+               period: str = "1h"):
+        """所有行情先过清洗站再入库：坏数据进隔离区，改写留记录，每根打质量标记。
+
+        COMEX 路由开启时不覆盖已经入库的小时线（来源标记保持第一次写入的那个），
+        新的小时线仍然要先清洗。国内期货没有路由，沿用清洗站原来的改写规则。
+        """
+        inst = self.inst(symbol)
+        res = station.ingest_intraday(
+            self.store, self.mid, symbol, period, bars, source,
+            in_session=lambda ts: self.plugin.bar_in_session(ts, inst),
+            atr_mult=self.jump_atr_mult, now=now, preserve=self.feed.router is not None)
+        if res.summary():
+            rep.add(f"{symbol} 清洗：{res.summary()}")
+        return res
+
     def refresh(self, now: datetime, rep: CycleReport) -> None:
         for p in self.products:
             bars, source = self._hourly(p, now, signal=True)
@@ -250,10 +328,13 @@ class FuturesDesk:
                 raise StaleFeed(f"{p}: missing or stale closed signal bar")
             sym = self.series(p)
             bars = [F.IBar(sym, b.ts, b.open, b.high, b.low, b.close, b.volume, b.oi, b.trading_day) for b in bars]
-            self.store.upsert_ibars(self.mid, bars, "1h", source, preserve=self.feed.router is not None)
+            self._clean(sym, bars, source, now, rep)
+            if source == "sina" and bars and all(b.volume == 0 for b in bars):
+                rep.add(f"{sym} 新浪小时线成交量为 0，行情已保存；模拟成交仍会被拒绝")
             hourly = self._bars(sym, "1h", HOURS_FOR_4H)
-            four = F.cn_4h(hourly) if self.mid == "futures_cn" else F.comex_4h(hourly)
-            self.store.upsert_ibars(self.mid, F.closed_only(four, now), "4h", "built")
+            four = F.closed_only(F.cn_4h(hourly) if self.mid == "futures_cn" else F.comex_4h(hourly), now)
+            self.store.upsert_ibars(self.mid, four, "4h", "built")
+            station.grade_aggregates(self.store, self.mid, sym, four, now=now)
             if self.mid == "futures_cn" and self.traded(p) is None:
                 self.update_roll(p, now.astimezone(self.plugin.tz).date(), rep)
         wanted = {self.traded(p) for p in self.products} | {m["symbol"] for _, m in self.metas()}
@@ -264,7 +345,17 @@ class FuturesDesk:
             if not bars or self._stale(bars[-1].ts, now, self.plugin, self.inst(sym)):
                 raise StaleFeed(f"{sym}: missing or stale closed contract bar")
             bars = [F.IBar(sym, b.ts, b.open, b.high, b.low, b.close, b.volume, b.oi, b.trading_day) for b in bars]
-            self.store.upsert_ibars(self.mid, bars, "1h", source, preserve=self.feed.router is not None)
+            self._clean(sym, bars, source, now, rep)
+
+    def quality_blocker(self, series: str, period: str, end: datetime, symbol: str) -> Optional[str]:
+        """开仓前查数据质量：信号窗口和成交合约的最新 K 线都必须是 A，否则不开仓（平仓不受影响）。"""
+        grade, why = station.window_grade(self.store, self.mid, series, period, end, self.quality_window)
+        if grade != "A":
+            return f"信号数据 {grade} 级：{why}"
+        grade, why = station.window_grade(self.store, self.mid, symbol, "1h", end, 1)
+        if grade != "A":
+            return f"合约数据 {grade} 级：{why}"
+        return None
 
     def update_roll(self, product: str, today: date, rep: CycleReport) -> None:
         key = f"roll:{self.mid}:{product}"
@@ -466,6 +557,7 @@ class FuturesDesk:
                 self._log(b.ts, o['team'], o['setup'], sym, o['side'], '部分平仓', mode,
                           f'成交 {r.qty}，待平 {remaining}', rep)
                 return False
+            self._archive_r(self.store.get(key) or {}, b.ts)
             self.store.db.execute("DELETE FROM kv WHERE k=?", (key,))
             self._log(b.ts, o["team"], o["setup"], sym, o["side"], "平仓", mode, o.get("why", ""), rep)
             return True
@@ -521,10 +613,12 @@ class FuturesDesk:
         self.store.record_fill(self.mid, r, mode, tag, ts=start, decision_id=o.get('decision_id'))
         self.store.put(volume_key, used + r.qty)
         o['filled_qty'] = already + r.qty
-        self.store.put(key, {"decision_id": o.get('decision_id'), 'client_id': o.get('client_id'), "protected_qty": o['filled_qty'], "symbol": sym, "mode": mode, "tag": tag, "side": o["side"], "stop": str(stop),
-                             "take": o.get("take"), "setup": o["setup"], "team": o["team"],
-                             "opened": meta.get('opened', b.ts.isoformat()), "checked": meta.get('checked', o['after']),
-                             "entry": str(acct.position(inst).avg_price)})
+        opened_meta = {"decision_id": o.get('decision_id'), 'client_id': o.get('client_id'), "protected_qty": o['filled_qty'], "symbol": sym, "mode": mode, "tag": tag, "side": o["side"], "stop": str(stop),
+                       "take": o.get("take"), "setup": o["setup"], "team": o["team"],
+                       "opened": meta.get('opened', b.ts.isoformat()), "checked": meta.get('checked', o['after']),
+                       "entry": str(acct.position(inst).avg_price)}
+        self.store.put(key, opened_meta)
+        self._remember_stop(opened_meta)
         self._log(b.ts, o["team"], o["setup"], sym, o["side"], f"开仓 {r.qty} 手 @ {r.price}", mode, o.get("why", ""), rep)
         return o['filled_qty'] == target
 
@@ -545,6 +639,7 @@ class FuturesDesk:
         o['filled_qty'] = int(o.get('filled_qty', 0)) + r.qty
         remaining = abs(acct.position(inst).qty)
         if not remaining:
+            self._archive_r(self.store.get(key) or {}, b.ts)
             self.store.db.execute("DELETE FROM kv WHERE k=?", (key,))
             self._log(b.ts, o["team"], o["setup"], sym, o["side"], "平仓", mode, o.get("why", ""), rep)
             return True
@@ -652,6 +747,7 @@ class FuturesDesk:
                 acct.apply(fill)
                 self.store.put(volume_key, used + fill.qty)
                 self.store.record_fill(self.mid, fill, m["mode"], m["tag"], ts=b.ts, decision_id=m.get('decision_id'))
+                self._archive_r(m, b.ts)
                 self.store.db.execute("DELETE FROM kv WHERE k=?", (key,))
                 if m["mode"] == "paper":
                     ledger.close(self.store, self.mid, product_of(m["symbol"]), f"{why} @ {px}", b.ts)
@@ -796,6 +892,10 @@ class FuturesDesk:
                     if self.risk_error:
                         self._log(bars[i].ts, team, full, sym, e.side, "风控拒绝", mode, self.risk_error, rep)
                         continue
+                    if dq := self.quality_blocker(self.series(p), period, bars[i].ts, sym):
+                        self._log(bars[i].ts, team, full, sym, e.side, "跳过", mode, dq, rep)
+                        self.store.put(mark, last_ts)
+                        continue
                     if paper and (blocker := self.entry_blocker(now)):
                         self._log(bars[i].ts, team, full, sym, e.side, "跳过", mode, blocker, rep)
                         continue
@@ -892,8 +992,7 @@ class FuturesDesk:
                     bars, source = self._hourly(symbol, now)
                     bars = [F.IBar(symbol, b.ts, b.open, b.high, b.low, b.close,
                                    b.volume, b.oi, b.trading_day) for b in bars]
-                    self.store.upsert_ibars(self.mid, bars, '1h', 'exit-recovery' if source == 'feed' else source,
-                                            preserve=self.feed.router is not None)
+                    self._clean(symbol, bars, 'exit-recovery' if source == 'feed' else source, now, rep)
                 except (F.SourceError, OSError, TimeoutError) as failure:
                     errors.append(f'{symbol}:{type(failure).__name__}')
             with self.store.tx():

@@ -102,6 +102,12 @@ def test_stop_fills_at_stop_or_worse_open():
     rows = store.db.execute("SELECT side, price FROM fills WHERE tag='x@1h' ORDER BY id").fetchall()
     assert len(rows) == 2 and rows[1][0] == "sell" and D(rows[1][1]) <= stop
     assert store.get("pos:comex:shadow:x@1h:MGC") is None
+    from fanren.desk.ai_view import r_multiples
+    closed = r_multiples(store)
+    exit_px = D(rows[1][1])
+    want = float((exit_px - bars[0].close) / abs(bars[0].close - stop))
+    assert closed["count"] == 1 and closed["trades"][0]["symbol"] == "MGC"
+    assert abs(closed["trades"][0]["r"] - want) < 1e-9
 
 
 def test_comex_flat_window():

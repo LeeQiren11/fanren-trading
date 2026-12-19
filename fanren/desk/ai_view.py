@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 from ..core.portfolio import active_halt
 from ..markets import DESKS
@@ -588,6 +589,31 @@ def learning_evolution(store, now: datetime) -> dict:
     }
 
 
+def r_multiples(store) -> dict:
+    """Closed futures trades that kept the opening stop distance. Price R only, fees excluded."""
+    note = ("已经平掉的期货单没有留下开仓时的止损距离，所以这里还不能显示赚了或亏了几份风险。"
+            "新开并且平掉的期货单会按价格计算：平仓价相对开仓均价，除以开仓止损距离，不含手续费。")
+    trades = []
+    for (raw,) in _rows(store, "SELECT v FROM kv WHERE k LIKE 'r_trade:%'"):
+        try:
+            item = json.loads(raw)
+            entry, stop, exit_px = Decimal(str(item["entry"])), Decimal(str(item["stop"])), Decimal(str(item["exit"]))
+            side = int(item["side"])
+            distance = abs(entry - stop)
+            if distance <= 0 or side not in (1, -1) or not exit_px.is_finite():
+                continue
+            multiple = (exit_px - entry) * side / distance
+        except (KeyError, TypeError, ValueError, ArithmeticError, json.JSONDecodeError):
+            continue
+        trades.append({"market": item.get("market"), "symbol": item.get("symbol"), "setup": item.get("setup"),
+                       "mode": item.get("mode"), "side": side, "r": float(multiple), "closed": item.get("closed")})
+    trades.sort(key=lambda t: t.get("closed") or "", reverse=True)
+    if not trades:
+        return {"count": 0, "average": None, "trades": [], "note": note}
+    return {"count": len(trades), "average": sum(t["r"] for t in trades) / len(trades),
+            "trades": trades[:12], "note": note}
+
+
 def build(store, now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     ver = verdicts(store, now)
@@ -597,4 +623,5 @@ def build(store, now: datetime | None = None) -> dict:
             "council": council(store), "verdicts": ver, "gates": gate_rows, "usage": use,
             "workflows": _workflows(store, now, ver, use, gate_rows), "log": event_log(store), "alerts": alerts(store),
             "heartbeat": store.get("runner_heartbeat"), "org": org.build(store, now), "funnel": funnel(store, now),
-            "pulse": pulse(store, now), "risk_reasons": risk_reasons(store, now), "learning": learning_evolution(store, now)}
+            "pulse": pulse(store, now), "risk_reasons": risk_reasons(store, now),
+            "r_multiples": r_multiples(store), "learning": learning_evolution(store, now)}
