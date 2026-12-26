@@ -43,6 +43,18 @@ TauricResearch/TradingAgents (Apache-2.0: analysts, bull/bear debate, head of re
 anthropics/financial-services-plugins (Apache-2.0: financial-statement breakdown checklist). Optional runtime
 libraries, not bundled: akshare (MIT), yfinance (Apache-2.0), edgartools (MIT). OpenBB (AGPL-3.0) is not used.
 
+This product also includes material adapted from Vibe-Research
+(https://github.com/simonlin1212/Vibe-Research, v2.2.8), licensed under the MIT License.
+Copyright (c) 2026 simonlin1212. Adapted part (rewritten in Python, simplified): the number gate
+(orchestrator/src/number_gate.ts and arithmetic.ts) as fanren/ai/numgate.py: every number in an AI claim
+must be found in the evidence it cites, or in stated and correct arithmetic, otherwise it is masked.
+The same MIT License text below applies to this material.
+
+The 同花顺金融数据 research adapter (fanren/research/ths_finance.py) follows the public REST contract
+documented in Hithink-Tech-Org/Financial-API (MIT); no code was copied. The data itself is provided by
+同花顺 under the operator's own account and API key and its own terms, which are not covered by this notice.
+Hithink-Tech-Org/ThsFund-Skill (a fund-trading skill) is not used.
+
 MIT License
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
