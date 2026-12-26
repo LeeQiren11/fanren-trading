@@ -17,7 +17,8 @@ API Key；价格、调用额度和能否用于对外销售的产品，仓库里�
 - API Key 只从环境变量读（默认 ``HITHINK_FINANCE_API_KEY``），不写进任何配置文件或仓库；
 - A 股日线写进 ``research_bars``（provider=ths_finance），每次调用写一行 ``research_sources``，
   记下 request_id，报告里每个数字都能查回来源；
-- 涨停强度统计（封板率、连板家数、晋级率）写进 ``research_kv``，给 A 股情绪周期做旁证；
+- 涨停强度统计（封板率、连板家数、晋级率）写进 ``research_kv``，给 A 股情绪周期做旁证；投研任务开盘前跑，
+  查的是上一个交易日（本系统交易日历），不是当天；
 - 交易日历只用来和本系统的深交所日历对账，发现不一致只报告，不改本系统日历。
 
 行情清洗站（PR #17）合并后，这里落库的日线要先过清洗站的检查和分级，再给研究使用。
@@ -178,7 +179,7 @@ def ths_cn_daily(store, market, symbol, cfg, today, client: Optional[Client] = N
         vals = [it.get(k) for k in ("open_price", "high_price", "low_price", "close_price")]
         if d is None or any(v is None for v in vals) or d > today:
             continue                                   # null = 未披露，不补零
-        rows.append((d, *vals, it.get("volume") or 0))
+        rows.append((d, *vals, it.get("volume") or 0))   # 已是股（和腾讯日线核对过），不换算；见 sources.py
     n = sources._save_daily(store, market, symbol, rows, PROVIDER)
     sources.record(store, PROVIDER, cfg.get("licence", LICENCE), market, symbol, "daily", call, n > 0, n,
                    detail=f"request_id={rep.request_id} 返回 {len(items)} 根，入库 {n} 根")
@@ -238,7 +239,25 @@ def calendar_diff(ths_days: list[date], local: dict[date, bool]) -> dict:
             "only_local": [d.isoformat() for d in only_local]}
 
 
-def run_market(store, cfg: dict, today: date, client: Optional[Client] = None) -> list[str]:
+def _cn_calendar(store, today: date):
+    """本系统的 A 股交易日历：config/markets/cn_a.toml 的休市日，加上库里存的官方日历（holidays:cn_a:<年>）。"""
+    from ..markets import load_market
+    cal = load_market("cn_a")
+    for y in (today.year - 1, today.year):
+        days = store.get(f"holidays:cn_a:{y}")
+        if days is not None:
+            cal.apply_calendar(y, [date.fromisoformat(x) for x in days])
+    return cal
+
+
+def last_session(store, today: date, calendar=None) -> date:
+    """涨停统计要查的交易日。投研任务在北京时间 06:30 开盘前跑，当天的涨停数据还没有，
+    所以取 today 之前最近的一个 A 股交易日（周一查上周五，节后第一天查节前最后一天）。"""
+    cal = calendar or _cn_calendar(store, today)
+    return cal.prev_trading_day(today)
+
+
+def run_market(store, cfg: dict, today: date, client: Optional[Client] = None, calendar=None) -> list[str]:
     """市场级数据（不按标的）：涨停强度、交易日历。sources.refresh 只管按标的的日线，这里补市场级。"""
     if not cfg.get("enabled"):
         return []
@@ -247,8 +266,15 @@ def run_market(store, cfg: dict, today: date, client: Optional[Client] = None) -
         c = _client(cfg, client)
     except NoKey as e:
         return [f"{PROVIDER}: {e}，跳过"]
-    for name, fn in (("limit_up", lambda: limit_up_stats(store, today, cfg, c)),
-                     ("calendar", lambda: trading_days(store, cfg, c))):
+    try:
+        session = last_session(store, today, calendar)
+    except Exception as e:  # noqa: BLE001  日历出问题只跳过涨停统计，不回退成查当天
+        session = None
+        out.append(f"{PROVIDER} limit_up: 交易日历不可用 {type(e).__name__}，跳过")
+    jobs = [("calendar", lambda: trading_days(store, cfg, c))]
+    if session is not None:
+        jobs.insert(0, ("limit_up", lambda: limit_up_stats(store, session, cfg, c)))
+    for name, fn in jobs:
         try:
             r = fn()
             out.append(f"{PROVIDER} {name}: {'ok' if r else '无数据'}")
