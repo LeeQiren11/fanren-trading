@@ -138,6 +138,71 @@ def _save_daily(store: Store, market: str, symbol: str, rows: list[tuple], provi
     return n
 
 
+# ------------------------------------------------------------------------------------------- volume unit
+# research_bars.volume 一律是"股"（可转债是"张"），和腾讯日线（fanren/data/tencent_kline.py）、回测里拿成交量
+# 限制可成交数量（research/backtest.py）、选股入库（selection/ingest.py）同一个约定。
+# 各来源原始单位（2026-12-26 核对）：
+# - 同花顺金融数据 A 股日线：股，服务器试拉 600519/300750/000001 和腾讯换算后的成交量相差 1% 以内，不换算；
+# - AKShare A 股日线（东方财富 stock_zh_a_hist）：手（100 股），入库时 ×100；
+# - AKShare 港股日线：股，不换算；yfinance：股，不换算。
+AK_CN_LOT = 100
+VOLUME_MIGRATION = "migration:research_bars_volume_shares_v1"
+
+
+def ak_cn_volume_unit(recs: list[dict]) -> int:
+    """AKShare A 股日线成交量换算成股要乘的数。默认按"手"乘 100；同一批里有成交额时用
+    成交额 /（成交量 × 收盘价）的中位数核对：接近 1 说明已经是股（接口以后改了单位），就不乘。"""
+    ratios = []
+    for r in recs:
+        amt, vol, close = _d(r.get("成交额")), _d(r.get("成交量")), _d(r.get("收盘"))
+        if amt and vol and close and amt > 0 and vol > 0 and close > 0:
+            ratios.append(amt / (vol * close))
+    if ratios:
+        mid = sorted(ratios)[len(ratios) // 2]
+        if Decimal("0.5") <= mid <= Decimal("2"):
+            return 1
+    return AK_CN_LOT
+
+
+def migrate_volume_to_shares(store: Store) -> dict:
+    """一次性把旧代码存下的 AKShare A 股日线成交量（手）改成股。可重复跑：做过一次就不再动。
+    改了哪些行、原值和新值记在 research_kv[VOLUME_MIGRATION]，revert_volume_migration 按它精确回退。
+    只改 market='cn_a' 且 source='akshare' 的行；同花顺、港股、美股、世界行情不动。"""
+    ensure(store)
+    done = kv_get(store, VOLUME_MIGRATION)
+    if done:
+        return {"status": "already", "applied": done.get("applied"), "rows": len(done.get("rows") or [])}
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with store.tx() as db:
+        rows = db.execute("SELECT symbol, day, volume FROM research_bars WHERE market='cn_a' AND source='akshare'"
+                          " ORDER BY symbol, day").fetchall()
+        changed = []
+        for sym, day, vol in rows:
+            new = int(vol) * AK_CN_LOT
+            db.execute("UPDATE research_bars SET volume=? WHERE market='cn_a' AND symbol=? AND day=? AND source='akshare'",
+                       (new, sym, day))
+            changed.append([sym, day, int(vol), new])
+        db.execute("INSERT OR REPLACE INTO research_kv VALUES(?,?,?)",
+                   (VOLUME_MIGRATION, json.dumps({"applied": now, "factor": AK_CN_LOT, "rows": changed}), now))
+    return {"status": "applied", "applied": now, "rows": len(changed)}
+
+
+def revert_volume_migration(store: Store) -> dict:
+    """回退 migrate_volume_to_shares：只把仍是迁移后数值、来源仍是 akshare 的行改回原值（之后被新数据覆盖的行不动），
+    再删掉标记。只在连代码一起回退时用；新代码跑起来会再迁移一次。"""
+    ensure(store)
+    done = kv_get(store, VOLUME_MIGRATION)
+    if not done:
+        return {"status": "not_applied", "rows": 0}
+    n = 0
+    with store.tx() as db:
+        for sym, day, old, new in done.get("rows") or []:
+            n += db.execute("UPDATE research_bars SET volume=? WHERE market='cn_a' AND symbol=? AND day=?"
+                            " AND source='akshare' AND volume=?", (old, sym, day, new)).rowcount
+        db.execute("DELETE FROM research_kv WHERE k=?", (VOLUME_MIGRATION,))
+    return {"status": "reverted", "rows": n, "kept": len(done.get("rows") or []) - n}
+
+
 def _day(x) -> Optional[date]:
     if isinstance(x, datetime):
         return x.date()
@@ -151,6 +216,7 @@ def _day(x) -> Optional[date]:
 
 # ------------------------------------------------------------------------------------------- adapters
 def akshare_daily(store, market, symbol, cfg, today, ak=None) -> int:
+    ensure(store)
     ak = ak or __import__("akshare")
     start, end = (today - timedelta(days=200)).strftime("%Y%m%d"), today.strftime("%Y%m%d")
     base_fn = "stock_zh_a_hist" if market == "cn_a" else "stock_hk_hist"
@@ -159,9 +225,15 @@ def akshare_daily(store, market, symbol, cfg, today, ak=None) -> int:
         record(store, "akshare", cfg["licence"], market, symbol, "daily", base_fn, False, detail="missing_api")
         return 0
     df = getattr(ak, fn)(symbol=symbol, period="daily", start_date=start, end_date=end, adjust="")
-    rows = [(_day(r["日期"]), r["开盘"], r["最高"], r["最低"], r["收盘"], r["成交量"]) for r in df.to_dict("records")]
+    recs = df.to_dict("records")
+    unit = 1
+    if market == "cn_a":
+        migrate_volume_to_shares(store)      # 旧的"手"先改成股，再写新的，两种单位不会混在一起
+        unit = ak_cn_volume_unit(recs)
+    rows = [(_day(r["日期"]), r["开盘"], r["最高"], r["最低"], r["收盘"], float(r["成交量"] or 0) * unit) for r in recs]
     n = _save_daily(store, market, symbol, rows, "akshare")
-    record(store, "akshare", cfg["licence"], market, symbol, "daily", f"{fn}({symbol},{start},{end})", n > 0, n)
+    record(store, "akshare", cfg["licence"], market, symbol, "daily", f"{fn}({symbol},{start},{end})", n > 0, n,
+           detail=f"成交量 ×{unit} 换算成股" if market == "cn_a" else "")
     return n
 
 
@@ -239,6 +311,12 @@ def refresh(store: Store, cfg: dict, today: date, libs: Optional[dict] = None) -
     """Fetch research data for every enabled source. Never raises; returns one line per attempt."""
     ensure(store)
     out = []
+    try:
+        mig = migrate_volume_to_shares(store)
+        if mig["status"] == "applied" and mig["rows"]:
+            out.append(f"research_bars: A 股 AKShare 旧成交量 {mig['rows']} 行由手换算成股")
+    except Exception as e:  # noqa: BLE001  迁移失败不打断研究；akshare_daily 写之前会再试
+        out.append(f"research_bars: 成交量单位迁移失败 {type(e).__name__}")
     for provider, items in ADAPTERS.items():
         scfg = (cfg.get("sources") or {}).get(provider) or {}
         if not scfg.get("enabled"):

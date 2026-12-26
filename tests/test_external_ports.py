@@ -212,7 +212,8 @@ def test_off_by_default_and_key_only_from_env(tmp_path, monkeypatch):
 
 def test_refresh_runs_symbol_and_market_calls(tmp_path):
     st = Store(tmp_path / "f.db")
-    stats = {"code": 0, "request_id": "s", "data": {"trade_date": DAY.isoformat(), "seal_rate": 0.5,
+    prev = DAY - timedelta(days=1)          # the morning run asks for the previous trading day (Thu 12-10)
+    stats = {"code": 0, "request_id": "s", "data": {"trade_date": prev.isoformat(), "seal_rate": 0.5,
                                                      "page_boards": [], "exact_boards": []}}
     cal = {"code": 0, "request_id": "c", "data": {"item": [{"date": "20261211"}]}}
     c = client(bars_env(), stats, cal)
@@ -220,6 +221,7 @@ def test_refresh_runs_symbol_and_market_calls(tmp_path):
            "sources": {"ths_finance": {"enabled": True, "research_only": True, "licence": "t"}}}
     lines = sources.refresh(st, cfg, DAY, libs={"ths_finance": c})
     assert lines == ["ths_finance cn_a 600519 ths_cn_daily: 3", "ths_finance limit_up: ok", "ths_finance calendar: ok"]
+    assert f"date={prev.isoformat()}" in c.opener.requests[1].full_url
 
 
 def test_research_only_flag_enforced(tmp_path):
