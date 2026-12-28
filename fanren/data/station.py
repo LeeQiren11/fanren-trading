@@ -3,8 +3,10 @@
 - 原始数据永远留底：被隔离的 K 线原样存进 bar_quarantine；同一根 K 线数值变了，旧值记进 bar_revisions，不悄悄覆盖。
 - 曾经入库、后来确认是尖刺的 K 线（Q 降 X）从行情表移出，并删掉包含它的 4 小时线，下一轮重建。
   重复或乱序的那一份只进隔离区，不动已入库的那一份。
-- 被改写的 K 线如果已经被交易决策用过（同一市场在它之后有决策记录），标记 used 并在 kv 里留告警，
-  由 fanren.alerts 发出。
+- 被改写的 K 线如果已经被交易决策用过（同一市场在它之后有决策记录），修订行仍标记 used。
+  只有改写会影响交易决策或成交时，才在 kv 里留 data_revision 告警，由 fanren.alerts 发出：
+  开高低收任一价格变化，或成交量跨越 <=0 的停牌/不成交边界。开高低收不变、成交量仍为正数时
+  补上结算成交量或持仓量，只留修订记录，不告警。
 - 开仓只认 A：``window_grade`` 给出信号窗口里最差的标记，缺标记按“未清洗”处理。
   仅因“交易时段外”被标成 B 的更早 K 线仍保留原标记，开市后不单独阻断开仓窗口；
   正在判断的最新一根若本身是时段外 B，仍然阻断。无成交、缺数、跳变待确认等其他 B/Q 仍然阻断。
@@ -15,11 +17,13 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from typing import Callable, Optional, Sequence
 
 from . import quality as Q
 
-FIELDS = ("open", "high", "low", "close", "volume")
+PRICE_FIELDS = ("open", "high", "low", "close")
+FIELDS = PRICE_FIELDS + ("volume",)
 
 
 @dataclass
@@ -27,7 +31,7 @@ class IngestResult:
     stored: int = 0
     quarantined: int = 0
     revised: int = 0
-    used_revisions: int = 0
+    used_revisions: int = 0                         # 已用于决策、且会影响成交或信号的改写
     grades: dict = field(default_factory=dict)      # ts -> grade
 
     def summary(self) -> str:
@@ -48,6 +52,27 @@ def _now() -> str:
 
 def _payload(bar) -> dict:
     return {k: str(getattr(bar, k)) for k in FIELDS} | {"oi": getattr(bar, "oi", None)}
+
+
+def _volume_halted(volume) -> bool:
+    """撮合在 volume <= 0 时拒绝成交。读不出的成交量按这条边界处理。"""
+    try:
+        return Decimal(str(volume)) <= 0
+    except (InvalidOperation, ValueError, TypeError):
+        return True
+
+
+def _material_revision(old, new) -> bool:
+    """已用于决策的改写，只有会影响交易时才告警。
+
+    开高低收任一价格变化、整根被移出，或成交量跨越 <=0 的停牌边界，都算会影响交易。
+    开高低收不变、成交量仍在同一侧（都 >0 或都 <=0）时，只是结算量或持仓量回填。
+    """
+    if new is None:
+        return True
+    if tuple(str(x) for x in old[:4]) != tuple(str(getattr(new, k)) for k in PRICE_FIELDS):
+        return True
+    return _volume_halted(old[4]) != _volume_halted(getattr(new, "volume", None))
 
 
 def ingest_intraday(store, market: str, symbol: str, period: str, bars: Sequence, source: str, *,
@@ -127,7 +152,8 @@ def _revise(db, market, symbol, period, ts, old, new, source, at, res):
                (market, symbol, period, ts, json.dumps(dict(zip(FIELDS, (str(x) for x in old)))),
                 json.dumps(_payload(new)) if new is not None else "隔离", source, at, int(used)))
     res.revised += 1
-    res.used_revisions += int(used)
+    if used and _material_revision(old, new):
+        res.used_revisions += 1
 
 
 def grade_aggregates(store, market: str, symbol: str, built: Sequence, hourly_period: str = "1h",

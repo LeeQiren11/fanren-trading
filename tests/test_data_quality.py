@@ -146,6 +146,68 @@ def test_revision_recorded_and_alert_when_used(tmp_path):
     assert "data_revision:futures_cn" in kinds
 
 
+def _decision_after(store, ts, symbol="AU0"):
+    store.db.execute(
+        "INSERT INTO decisions(ts,market,team,setup,symbol,side,action,mode,reason) VALUES(?,?,?,?,?,?,?,?,?)",
+        (ts.isoformat(), "futures_cn", "1h", "x", symbol, 1, "进场信号", "shadow", "t"))
+
+
+def _open_alert_kinds(store):
+    alerts.check(store, datetime.now(timezone.utc))
+    return [k for k, in store.db.execute("SELECT kind FROM alerts WHERE resolved IS NULL")]
+
+
+def test_positive_volume_oi_backfill_on_used_bar_does_not_alert(tmp_path):
+    """开高低收不变、成交量仍为正：结算量/持仓量回填只留审计，不告警。"""
+    s = Store(tmp_path / "backfill.db")
+    first = bar(2, v=71)
+    station.ingest_intraday(s, "futures_cn", "AU0", "1h", [bar(0), bar(1), first], "feed")
+    _decision_after(s, first.ts)
+    settled = replace(first, volume=2718, oi=93711)
+    res = station.ingest_intraday(s, "futures_cn", "AU0", "1h", [settled], "feed")
+    assert res.revised == 1 and res.used_revisions == 0
+    used, old, new = s.db.execute("SELECT used, old, new FROM bar_revisions").fetchone()
+    assert used == 1
+    assert '"open": "600"' in old and '"close": "600"' in old
+    assert '"volume": "71"' in old and '"volume": "2718"' in new and '"oi": 93711' in new
+    assert s.get("data_revision:futures_cn") is None
+    assert "data_revision:futures_cn" not in _open_alert_kinds(s)
+    stored = s.load_ibars("futures_cn", "AU0", "1h")[-1]
+    assert stored.volume == 2718 and stored.oi == 93711
+    assert (stored.open, stored.high, stored.low, stored.close) == (first.open, first.high, first.low, first.close)
+    assert s.db.execute(
+        "SELECT grade FROM bar_quality WHERE symbol='AU0' AND period='1h' AND ts=?",
+        (first.ts.isoformat(),)).fetchone() == ("A",)
+
+
+def test_ohlc_change_on_used_bar_alerts(tmp_path):
+    s = Store(tmp_path / "ohlc.db")
+    station.ingest_intraday(s, "futures_cn", "AU0", "1h", flat(3), "feed")
+    _decision_after(s, bar(2).ts)
+    res = station.ingest_intraday(s, "futures_cn", "AU0", "1h", [bar(2, c=600.8, h=601)], "feed")
+    assert res.used_revisions == 1
+    assert s.db.execute("SELECT used FROM bar_revisions").fetchone() == (1,)
+    assert s.get("data_revision:futures_cn")["count"] == 1
+    assert "data_revision:futures_cn" in _open_alert_kinds(s)
+
+
+def test_volume_halt_boundary_on_used_bar_alerts(tmp_path):
+    """成交量从 >0 变成 <=0，或从 <=0 变成 >0，都会改变撮合是否拒绝成交，必须告警。"""
+    for name, before, after in (("to-halt", 100, 0), ("from-halt", 0, 100)):
+        s = Store(tmp_path / f"halt-{name}.db")
+        first = bar(2, v=before)
+        station.ingest_intraday(s, "futures_cn", "AU0", "1h", [bar(0), bar(1), first], "feed")
+        _decision_after(s, first.ts)
+        res = station.ingest_intraday(s, "futures_cn", "AU0", "1h", [replace(first, volume=after)], "feed")
+        assert res.revised == 1 and res.used_revisions == 1, name
+        used, old, new = s.db.execute("SELECT used, old, new FROM bar_revisions").fetchone()
+        assert used == 1
+        assert f'"volume": "{before}"' in old and f'"volume": "{after}"' in new
+        assert '"close": "600"' in old and '"close": "600"' in new
+        assert s.get("data_revision:futures_cn")["count"] == 1
+        assert "data_revision:futures_cn" in _open_alert_kinds(s), name
+
+
 def test_spike_demotion_removes_bar_and_its_4h(tmp_path):
     s = Store(tmp_path / "spike.db")
     station.ingest_intraday(s, "futures_cn", "AU0", "1h", flat(20), "feed")
