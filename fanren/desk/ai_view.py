@@ -297,6 +297,7 @@ def risk_reasons(store, now: datetime, days: int = 7) -> list[dict]:
 _SOURCE_TIER = {
     "sse": ("A", 0.8), "szse": ("A", 0.8), "bse": ("A", 0.8), "edgar": ("A", 0.8),
     "sina": ("B", 0.6), "tencent": ("B", 0.6), "tx": ("B", 0.6), "akshare": ("B", 0.6),
+    "easyquotation": ("B", 0.6),
     "databento": ("B", 0.6), "eastmoney": ("B", 0.6), "em": ("B", 0.6),
     "yfinance": ("C", 0.5), "yahoo": ("C", 0.5), "ths": ("B", 0.6),
 }

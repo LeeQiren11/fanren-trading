@@ -234,4 +234,4 @@ def test_config_has_every_market_and_reads_research_only_providers():
     assert set(c["markets"]) == set(config.MARKETS)
     assert c["shadow"] is True
     assert c["markets"]["us"]["delisted_data"] is False
-    assert {"akshare", "yfinance", "edgartools", "edgar"} <= config.research_only_providers()
+    assert {"akshare", "yfinance", "edgartools", "edgar", "easyquotation"} <= config.research_only_providers()

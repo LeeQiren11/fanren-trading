@@ -12,7 +12,7 @@ D1, D2 = date(2026, 6, 1), date(2026, 6, 2)
 
 def S(**kw) -> dict:
     s = feeds.settings()
-    s.update({"akshare": True, "edgar": False, "identity": "", "pace_seconds": 0})
+    s.update({"akshare": True, "edgar": False, "identity": "", "pace_seconds": 0, "easyquotation": False})
     s.update(kw)
     return s
 

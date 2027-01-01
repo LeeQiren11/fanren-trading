@@ -77,4 +77,4 @@ python3 -m pytest -q
 
 ## 参考与许可
 
-设计借鉴了 abu、AJstock、QuantMind、InStock 的思路（详见手册“参考仓库拆解”），本仓库未复制它们的代码。A 股数据层部分代码改编自 a-stock-data（Apache-2.0），出处与改动见 `NOTICE`。
+设计借鉴了 abu、AJstock、QuantMind、InStock 的思路（详见手册“参考仓库拆解”），本仓库未复制它们的代码。A 股数据层部分代码改编自 a-stock-data（Apache-2.0），出处与改动见 `NOTICE`。选股快照在 AKShare 主源失败时，可选用 easyquotation 协议的新浪/腾讯备用报价（`config/research.toml` 的 `sources.easyquotation.enabled`，默认关闭；不覆盖美股和 COMEX）。

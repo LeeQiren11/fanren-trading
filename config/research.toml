@@ -42,6 +42,13 @@ licence = "MIT（数据来自 SEC EDGAR，需填写 identity）"
 enabled = false
 research_only = true
 identity = ""            # SEC 要求的联系人标识，由操作者填写，不写进代码
+[sources.easyquotation]
+# 备用快照：A 股（腾讯优先，新浪其次）和港股（腾讯 hkquote）。默认关闭。
+# 不覆盖美股、COMEX 小时线、财报、历史 K 线；也不提供真实小时成交量。
+# 打开前先在香港服务器上探测 hq.sinajs.cn / qt.gtimg.cn / sqt.gtimg.cn。
+licence = "MIT（客户端；行情来自新浪/腾讯公开接口，商业条款未核实）"
+enabled = false
+research_only = true
 
 # 世界体系规则研究组（研究中心）：每周专题数，以及事件研究用的长历史日线。
 # 长历史只用于研究（research_bars），绝不进交易信号；yfinance 打开后才会拉。

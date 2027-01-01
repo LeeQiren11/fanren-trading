@@ -9,6 +9,8 @@ is true, and only when switched on in ``config/research.toml``):
 
 * AKShare (MIT; data from Eastmoney / exchanges / Sina): A-share and HK quotes, listings, delistings,
   ST and suspension lists, industry boards, statements, index closes; US quotes and history.
+* easyquotation protocol (MIT; Sina / Tencent public quotes), default off: A-share and HK last-quote
+  fallback when the AKShare snapshot fails. Not used for US, COMEX, statements, or hourly bars.
 * SEC EDGAR company facts (public; the SEC asks for an identity: ``sources.edgartools.identity``):
   US statements with the day each number was filed.
 
@@ -85,9 +87,12 @@ def settings(cfg: Optional[dict] = None, research_path=config.RESEARCH) -> dict:
     except FileNotFoundError:
         src = {}
     ak, ed = src.get("akshare", {}), src.get("edgartools", {})
+    eq = src.get("easyquotation", {})
     out["akshare"] = bool(ak.get("enabled"))
     out["edgar"] = bool(ed.get("enabled")) and bool(str(ed.get("identity", "")).strip())
     out["identity"] = str(ed.get("identity", "")).strip()
+    # Safe default: off. When on, used only after the AKShare snapshot for that market fails.
+    out["easyquotation"] = bool(eq.get("enabled"))
     return out
 
 
@@ -389,6 +394,50 @@ def parse_spot_tx(rows: list[dict]) -> tuple[list[Snap], set[str], set[str], set
         mcap = mcap_yi * 100_000_000.0 if mcap_yi and mcap_yi > 0 else None
         snaps.append(Snap(code, name, close, prev, close, close, int(round(vol * 100)), turnover * 10_000.0, mcap))
     return snaps, star_st, st_set, suspended, delisting
+
+
+def snaps_from_quotes(quotes) -> tuple[list[Snap], set[str], set[str], set[str], set[str]]:
+    """Map easyquotation-protocol quotes onto Snap. Volume stays in shares; zero-volume names
+    are omitted from the price list and, when the quote is marked suspended, recorded as such."""
+    snaps: list[Snap] = []
+    star_st: set[str] = set()
+    st_set: set[str] = set()
+    suspended: set[str] = set()
+    delisting: set[str] = set()
+    for q in quotes:
+        name = str(q.name or "").strip()
+        up_name = name.upper()
+        if up_name.startswith("*ST"):
+            star_st.add(q.symbol)
+        elif "ST" in up_name:
+            st_set.add(q.symbol)
+        if name.startswith("退") or name.endswith("退"):
+            delisting.add(q.symbol)
+        if q.suspended or q.volume <= 0 or q.close <= 0:
+            if q.suspended or q.volume <= 0:
+                suspended.add(q.symbol)
+            continue
+        high = q.high if q.high and q.high > 0 else q.close
+        low = q.low if q.low and q.low > 0 else q.close
+        snaps.append(Snap(q.symbol, name, q.close, q.prev, max(high, q.close), min(low, q.close),
+                          int(q.volume), float(q.amount or 0.0), q.mcap))
+    return snaps, star_st, st_set, suspended, delisting
+
+
+def _listed_symbols(store, market: str, day: date) -> list[str]:
+    return [r["symbol"] for r in pit.listed_on(store, market, day)]
+
+
+def _hk_quote_codes(store, day: date) -> list[str]:
+    codes = set(_listed_symbols(store, "hk", day))
+    pit.ensure(store)
+    for (sym,) in store.db.execute(
+            "SELECT DISTINCT symbol FROM sel_tags WHERE market='hk' AND tag='connect' AND (end IS NULL OR end>=?)",
+            (day.isoformat(),)):
+        codes.add(sym)
+    meta = store.get("selection:feed:hk_meta") or {}
+    codes.update(meta)
+    return sorted(c for c in codes if c)
 
 
 def write_snapshot(store, market: str, day: date, snaps: list[Snap], source: str, *, prev_day: Optional[date],
@@ -885,7 +934,38 @@ def cn_announcements(store, lib: Lib, day: date, *, prefer_sina: bool = False) -
     return new
 
 
-def daily_cn(store, lib: Lib, day: date, prev_day: Optional[date], s: dict, rep: Report) -> None:
+def _cn_easyquotation_spot(store, lib: Lib, day: date, s: dict, rep: Report, eq_client) -> Optional[tuple]:
+    """Fallback A-share snapshot. Returns (snaps, meta, source) or None."""
+    if not s.get("easyquotation"):
+        return None
+    from ..data import easyquotation as eq
+    codes = [c for c in _listed_symbols(store, "cn_a", day) if cn_board(c)]
+    if not codes:
+        cn_listings(store, lib, rep)
+        codes = [c for c in _listed_symbols(store, "cn_a", day) if cn_board(c)]
+    if not codes:
+        lib.errors.append("easyquotation：没有 A 股名单，无法拉备用快照")
+        return None
+    try:
+        quotes, src, errors = eq.cn_quotes(codes, eq_client)
+    except Exception as e:      # noqa: BLE001
+        lib.errors.append(f"easyquotation A 股快照：{type(e).__name__} {str(e)[:120]}")
+        return None
+    lib.errors.extend(errors)
+    same, stale = eq.quotes_for_day(quotes, day)
+    if stale and not same:
+        lib.errors.append(f"easyquotation A 股快照日期不是 {day.isoformat()}，今天不导入")
+        return None
+    snaps, star_st, st_set, stop, tidy = snaps_from_quotes(same)
+    if not snaps:
+        lib.errors.append("easyquotation A 股快照没有成交记录")
+        return None
+    source = f"easyquotation:{src or 'tencent'}"
+    rep.add(f"东方财富/AKShare 快照受限，已改用 easyquotation {src or 'tencent'} 备用源")
+    return snaps, (star_st, st_set, stop, tidy), source
+
+
+def daily_cn(store, lib: Lib, day: date, prev_day: Optional[date], s: dict, rep: Report, eq_client=None) -> None:
     em_blocked = False
     err_before = len(lib.errors)
     spot = lib("stock_zh_a_spot_em")
@@ -903,11 +983,25 @@ def daily_cn(store, lib: Lib, day: date, prev_day: Optional[date], s: dict, rep:
             spot_source = "akshare:stock_zh_a_spot_tx"
             rep.add("东方财富快照受限，已自动切换腾讯/新浪免费源")
         else:
+            fb = _cn_easyquotation_spot(store, lib, day, s, rep, eq_client)
+            if not fb:
+                rep.add("A 股快照取不到，今天不导入")
+                return
+            snaps, tx_meta, spot_source = fb
+            em_blocked = True
+            kept = [e for e in lib.errors[err_before:] if str(e).startswith("easyquotation")]
+            del lib.errors[err_before:]
+            lib.errors.extend(kept)
+    else:
+        fb = _cn_easyquotation_spot(store, lib, day, s, rep, eq_client)
+        if not fb:
             rep.add("A 股快照取不到，今天不导入")
             return
-    else:
-        rep.add("A 股快照取不到，今天不导入")
-        return
+        snaps, tx_meta, spot_source = fb
+        em_blocked = True
+        kept = [e for e in lib.errors[err_before:] if str(e).startswith("easyquotation")]
+        del lib.errors[err_before:]
+        lib.errors.extend(kept)
 
     n, stale = write_snapshot(store, "cn_a", day, snaps, spot_source, prev_day=prev_day,
                               limit_pct=_cn_limit, keep=lambda x: cn_board(x.symbol) is not None)
@@ -1025,15 +1119,54 @@ def hk_statements(store, lib: Lib, symbol: str, rep: Report) -> None:
         _note_missing(rep, [r for r in rows if r.period_end == max(x.period_end for x in rows)])
 
 
-def daily_hk(store, lib: Lib, day: date, prev_day: Optional[date], s: dict, rep: Report) -> None:
+def _hk_easyquotation_spot(store, lib: Lib, day: date, s: dict, rep: Report, eq_client) -> Optional[tuple]:
+    if not s.get("easyquotation"):
+        return None
+    from ..data import easyquotation as eq
+    codes = _hk_quote_codes(store, day)
+    if not codes:
+        lib.errors.append("easyquotation：没有港股名单，无法拉备用快照")
+        return None
+    try:
+        quotes, errors = eq.hk_quotes(codes, eq_client)
+    except Exception as e:      # noqa: BLE001
+        lib.errors.append(f"easyquotation 港股快照：{type(e).__name__} {str(e)[:120]}")
+        return None
+    lib.errors.extend(errors)
+    same, stale = eq.quotes_for_day(quotes, day)
+    if stale and not same:
+        lib.errors.append(f"easyquotation 港股快照日期不是 {day.isoformat()}，今天不导入")
+        return None
+    snaps, _star, _st, stop, _tidy = snaps_from_quotes(same)
+    if not snaps:
+        lib.errors.append("easyquotation 港股快照没有成交记录")
+        return None
+    rep.add("东方财富港股快照受限，已改用 easyquotation 腾讯港股备用源")
+    return snaps, stop, "easyquotation:hkquote"
+
+
+def daily_hk(store, lib: Lib, day: date, prev_day: Optional[date], s: dict, rep: Report, eq_client=None) -> None:
+    err_before = len(lib.errors)
     spot = lib("stock_hk_spot_em")
-    if not spot:
-        rep.add("港股快照取不到，今天不导入")
-        return
+    hk_stop = None
+    spot_source = "akshare:stock_hk_spot_em"
+    if spot:
+        snaps = parse_spot(spot, 5, volume_in_lots=False)
+    else:
+        fb = _hk_easyquotation_spot(store, lib, day, s, rep, eq_client)
+        if not fb:
+            rep.add("港股快照取不到，今天不导入")
+            return
+        snaps, hk_stop, spot_source = fb
+        kept = [e for e in lib.errors[err_before:] if str(e).startswith("easyquotation")]
+        del lib.errors[err_before:]
+        lib.errors.extend(kept)
     meta = store.get("selection:feed:hk_meta") or {}
     shares = {k: v["shares"] for k, v in meta.items() if v.get("shares")}
-    n, stale = write_snapshot(store, "hk", day, parse_spot(spot, 5, volume_in_lots=False), "akshare:stock_hk_spot_em",
+    n, stale = write_snapshot(store, "hk", day, snaps, spot_source,
                               prev_day=prev_day, shares=shares)
+    if hk_stop:
+        set_members(store, "sel_status", "hk", "suspended", hk_stop, day, spot_source)
     rep.add(f"港股收盘快照 {n} 只")
     if stale:
         rep.add(f"漏了交易日 {prev_day}：{len(stale)} 只等补历史行情")
@@ -1296,7 +1429,7 @@ DAILY = {"cn_a": daily_cn, "hk": daily_hk, "us": daily_us}
 
 
 def daily(store, market: str, day: date, prev_day: Optional[date] = None, *, ak=None, http=None,
-          s: Optional[dict] = None, sleep=_time.sleep, clock=_time.monotonic) -> dict:
+          s: Optional[dict] = None, sleep=_time.sleep, clock=_time.monotonic, eq_client=None) -> dict:
     """The daily import for one market. Never raises: the outcome is kept at ``selection:feed:{market}``."""
     s = s or settings()
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -1320,7 +1453,7 @@ def daily(store, market: str, day: date, prev_day: Optional[date] = None, *, ak=
             if market == "us":
                 daily_us(store, lib, day, prev_day, s, rep, http)
             else:
-                DAILY[market](store, lib, day, prev_day, s, rep)
+                DAILY[market](store, lib, day, prev_day, s, rep, eq_client)
         except Exception as e:      # noqa: BLE001 - recorded and alerted, never crashes the caller
             lib.errors.append(f"导入中断：{type(e).__name__} {str(e)[:160]}")
     out = rep.to_json(lib, started)
