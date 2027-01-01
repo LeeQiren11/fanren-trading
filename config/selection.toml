@@ -17,6 +17,7 @@ rebalance = "monthly"     # 每月最后一个交易日出换仓信号（jay 选
 [feeds]
 # 每天收盘后的数据导入（fanren.selection.feeds，独立进程）。数据源开关在 config/research.toml：
 # sources.akshare.enabled（A 股、港股、美股行情和 A 股/港股财报），sources.edgartools.enabled + identity（美股财报）。
+# sources.easyquotation.enabled 默认 false：仅当 A 股或港股快照主源失败时，才用新浪/腾讯备用报价。
 at = "16:40"              # 每个市场本地时间，早于 schedule.filters_at
 minutes = 40              # 每次导入的时间上限；排队的财报、补行情留到第二天
 pace_seconds = 1.2        # 两次 AKShare 请求之间至少隔这么久（礼貌请求，免得被封）

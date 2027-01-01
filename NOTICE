@@ -55,6 +55,13 @@ documented in Hithink-Tech-Org/Financial-API (MIT); no code was copied. The data
 同花顺 under the operator's own account and API key and its own terms, which are not covered by this notice.
 Hithink-Tech-Org/ThsFund-Skill (a fund-trading skill) is not used.
 
+This product includes a standard-library reimplementation of the quote mapping in easyquotation
+(https://github.com/shidenggui/easyquotation, version 0.7.7), licensed under the MIT License.
+Copyright (c) 2018 shidenggui. Adapted part: A-share Sina/Tencent last quotes and Tencent HK last
+quotes (fanren/data/easyquotation.py). Changes: no requests/easyutils dependency, serial polite
+requests, HTTPS, STAR volume kept in shares, zero volume never filled in. The easyquotation package
+itself is not vendored. Jisilu, Bank of China FX and HK forward-adjusted K-line are not used.
+
 MIT License
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
